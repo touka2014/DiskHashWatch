@@ -70,10 +70,30 @@ public sealed partial class Catalog : IDisposable
         this.monitoredVolume = monitoredVolume;
         this.settleSeconds = Math.Clamp(settleSeconds, 1, 86400);
         Directory.CreateDirectory(Path.GetDirectoryName(filename)!);
-        db = Connect();
+        for (int attempt = 0; ; attempt++)
+        {
+            db = Connect();
+            try
+            {
+                InitializeSchema();
+                break;
+            }
+            catch (SqliteException error) when (attempt < 4 && error.SqliteErrorCode == 10
+                && LastSystemError(db.Handle!) is 32 or 33)
+            {
+                // A Windows sharing or byte-range lock can outlive a crashed writer.
+                // Reopen the WAL on a fresh handle after SQLite has released its locks.
+                db.Dispose();
+                Thread.Sleep(50 << attempt);
+            }
+            catch
+            {
+                db.Dispose();
+                throw;
+            }
+        }
         try
         {
-            InitializeSchema();
             InitializeEvents();
             InitializeIdentity();
             InitializeAlerts();
@@ -85,6 +105,10 @@ public sealed partial class Catalog : IDisposable
             throw;
         }
     }
+
+    [System.Runtime.InteropServices.DllImport("winsqlite3.dll", EntryPoint = "sqlite3_system_errno",
+        CallingConvention = System.Runtime.InteropServices.CallingConvention.Cdecl)]
+    static extern int LastSystemError(SQLitePCL.sqlite3 handle);
 
     void InitializeSchema()
     {

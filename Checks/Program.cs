@@ -3,6 +3,7 @@ using System.IO;
 using System.Security.Cryptography;
 using System.Text;
 using DiskHashWatch;
+using Microsoft.Data.Sqlite;
 
 internal static partial class Program
 {
@@ -79,6 +80,11 @@ internal static partial class Program
         Directory.CreateDirectory(workspace);
         try
         {
+            if (args is ["--crash-recovery"])
+            {
+                await CrashRecovery(workspace);
+                return 0;
+            }
             if (args is ["--root-catalog"])
             {
                 await RootCatalogChecks.RunAsync(workspace, Check);
@@ -186,6 +192,8 @@ internal static partial class Program
         catch (Exception e)
         {
             Console.Error.WriteLine(e);
+            if (e is SqliteException sql)
+                Console.Error.WriteLine($"SQLite extended error code: {sql.SqliteExtendedErrorCode}");
             return 1;
         }
         finally
@@ -484,10 +492,47 @@ internal static partial class Program
                 await child.WaitForExitAsync();
             }
         }
+        // Keep the original crash replay independent of the injected sharing conflict.
+        string copy = Path.Combine(home, "locked-recovery.sqlite3");
+        File.Copy(dbFile, copy);
+        File.Copy(dbFile + "-wal", copy + "-wal");
+        VerifyRecoveredRound(dbFile);
+        using var wal = new FileStream(copy + "-wal", FileMode.Open, FileAccess.ReadWrite,
+            FileShare.ReadWrite | FileShare.Delete);
+        wal.Lock(0, 32);
+        bool observed = false;
+        int openingThread = Environment.CurrentManagedThreadId;
+        void ReleaseWalOnReadError(object? sender, System.Runtime.ExceptionServices.FirstChanceExceptionEventArgs e)
+        {
+            // Release on the first managed read failure, independent of native retry
+            // timing and runner load. The catalog must finish opening on its own.
+            if (!observed && Environment.CurrentManagedThreadId == openingThread
+                && e.Exception is SqliteException { SqliteExtendedErrorCode: 266 }) // SQLITE_IOERR_READ
+            {
+                observed = true;
+                wal.Unlock(0, 32);
+            }
+        }
+        AppDomain.CurrentDomain.FirstChanceException += ReleaseWalOnReadError;
+        try
+        {
+            VerifyRecoveredRound(copy);
+            Check(observed, "WAL recovery succeeded after a real Windows byte-range lock interrupted the read");
+        }
+        finally
+        {
+            AppDomain.CurrentDomain.FirstChanceException -= ReleaseWalOnReadError;
+        }
+    }
+
+    static void VerifyRecoveredRound(string dbFile)
+    {
         using var db = new Catalog(dbFile);
         var r = db.Rounds()[0];
         Check(
-            r is { Done: 1, Total: 2, Ended: 0 } && db.ReadSummary().Files == 2,
+            r is { Done: 1, Total: 2, Ended: 0 } && db.ReadSummary().Files == 2
+                && db.ReadFiles("", "").OrderBy(f => f.RelativePath).Select(f => (f.RelativePath, f.Expected))
+                    .SequenceEqual([("a", Sha("a")), ("b", Sha("b"))]),
             "abrupt process termination preserves committed work"
         );
         var next = db.Next(true)!;

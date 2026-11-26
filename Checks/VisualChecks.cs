@@ -122,7 +122,7 @@ internal static class VisualChecks
                         check(L.Language == "zh-Hans", "a fresh profile defaults to Simplified Chinese");
                         window = PreviewWindow(new Settings(), fixture.Home);
                         window.Show();
-                        var client = await FullSize(window);
+                        var client = await SizeClient(window, 1150, 790);
                         if (Element<FrameworkElement>(window, "VolumeView").IsVisible)
                             await Until(
                                 () => Element<DataGrid>(window, "VolumeTable").Items.Count > 0,
@@ -212,32 +212,34 @@ internal static class VisualChecks
         return finished.Task;
     }
 
-    static MainWindow PreviewWindow(Settings settings, string home) =>
-        new(settings, home)
+    static MainWindow PreviewWindow(Settings settings, string home)
+    {
+        var window = new MainWindow(settings, home)
         {
             ShowInTaskbar = false,
             ShowActivated = false,
             WindowStartupLocation = WindowStartupLocation.Manual,
             Left = -30000,
             Top = -30000,
-            Width = 1150,
-            Height = 790,
+            Width = 900,
+            Height = 640,
         };
-
-    static async Task<FrameworkElement> FullSize(MainWindow window)
-    {
+        // A hosted runner can have a smaller desktop than the screenshot. Canvas
+        // gives the real view its own layout size while keeping it in a live window.
         var client = (FrameworkElement)window.Content;
-        await Idle(window);
+        window.Content = null;
+        window.Content = new Canvas { Children = { client } };
+        return window;
+    }
 
-        // Preserve precisely the requested client resolution regardless of native non-client frame
-        // metrics or monitor DPI. The screenshots contain the application's actual WPF workspace.
-        window.Width += 1150 - client.ActualWidth;
-        window.Height += 790 - client.ActualHeight;
-        await Until(
-            () =>
-                Math.Abs(client.ActualWidth - 1150) < 1 && Math.Abs(client.ActualHeight - 790) < 1,
-            "the 1150x790 client layout"
-        );
+    static async Task<FrameworkElement> SizeClient(MainWindow window, int width, int height)
+    {
+        var client = (FrameworkElement)((Canvas)window.Content).Children[0];
+        client.Width = width;
+        client.Height = height;
+        await Idle(window);
+        if (Math.Round(client.ActualWidth) != width || Math.Round(client.ActualHeight) != height)
+            throw new InvalidOperationException($"Requested {width}x{height} client, got {client.RenderSize}.");
         return client;
     }
 
@@ -251,7 +253,7 @@ internal static class VisualChecks
     {
         string directory = Path.GetDirectoryName(overviewPath)!;
         string stem = Path.GetFileNameWithoutExtension(overviewPath);
-        var client = await FullSize(window);
+        var client = await SizeClient(window, 1150, 790);
         var count = Element<TextBlock>(window, "CountFiles");
         await Until(
             () =>
@@ -338,8 +340,7 @@ internal static class VisualChecks
             check(File.Exists(path), $"rendered populated {Pages[i].Name} workspace at 1150x790");
         }
 
-        window.Width = Math.Max(900, window.MinWidth);
-        window.Height = Math.Max(640, window.MinHeight);
+        await SizeClient(window, 900, 640);
         for (int i = 0; i < Pages.Length; i++)
         {
             await Navigate(window, i);
@@ -369,7 +370,7 @@ internal static class VisualChecks
             );
         }
 
-        await FullSize(window);
+        await SizeClient(window, 1150, 790);
         await VerifyLanguages(window, client, directory, stem, check);
     }
 

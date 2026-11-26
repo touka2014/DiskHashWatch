@@ -10,6 +10,10 @@ on:
         description: "Release tag (e.g. v1.0.0)"
         required: true
         type: string
+      verify_only:
+        description: "Save a verified workflow artifact and leave the release draft untouched"
+        type: boolean
+        default: true
       codename:
         description: "English release codename (e.g. First Light)"
         required: false
@@ -36,13 +40,20 @@ jobs:
         with:
           dotnet-version: "10.0.x"
 
-      - name: Restore, build, and verify
-        run: |
-          dotnet restore DiskHashWatch.sln
-          dotnet build DiskHashWatch.sln -c Release --no-restore -warnaserror
-          dotnet format analyzers DiskHashWatch.sln --no-restore --verify-no-changes --severity warn
-          dotnet run --project Checks/DiskHashWatch.Checks.csproj -c Release --no-build -- "$env:RUNNER_TEMP\DiskHashWatch-release.png"
-          powershell.exe -NoProfile -ExecutionPolicy Bypass -File .\tools\Test-LocalUpdate.ps1
+      - name: Restore dependencies
+        run: dotnet restore DiskHashWatch.sln
+
+      - name: Build Release (warnings as errors)
+        run: dotnet build DiskHashWatch.sln -c Release --no-restore -warnaserror
+
+      - name: Verify analyzer formatting
+        run: dotnet format analyzers DiskHashWatch.sln --no-restore --verify-no-changes --severity warn
+
+      - name: Run regression suite
+        run: dotnet run --project Checks/DiskHashWatch.Checks.csproj -c Release --no-build -- --scale "$env:RUNNER_TEMP\DiskHashWatch-release.png"
+
+      - name: Run local updater replacement & rollback check
+        run: powershell.exe -NoProfile -ExecutionPolicy Bypass -File .\tools\Test-LocalUpdate.ps1
 
       - name: Publish self-contained single-file executable
         run: |
@@ -52,6 +63,7 @@ jobs:
             -p:IncludeNativeLibrariesForSelfExtract=true `
             -p:EnableCompressionInSingleFile=true `
             -o $publishDir
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
 
           $exe = Join-Path $publishDir "DiskHashWatch.exe"
           if (-not (Test-Path $exe)) {
@@ -63,24 +75,40 @@ jobs:
           [IO.File]::WriteAllText($sums, "$hash  DiskHashWatch.exe`n", (New-Object Text.UTF8Encoding($false)))
           Write-Host "SHA256: $hash"
 
+      - name: Save verified candidate
+        if: ${{ github.event_name == 'workflow_dispatch' && inputs.verify_only }}
+        uses: actions/upload-artifact@v7
+        with:
+          name: DiskHashWatch-win-x64-${{ github.sha }}
+          path: |
+            ${{ runner.temp }}/dhw-publish/DiskHashWatch.exe
+            ${{ runner.temp }}/dhw-publish/SHA256SUMS.txt
+          if-no-files-found: error
+
       - name: Create or update draft GitHub Release
+        if: ${{ github.event_name == 'push' || !inputs.verify_only }}
         env:
+          RELEASE_TAG: ${{ inputs.tag || github.ref_name }}
+          CODENAME: ${{ inputs.codename }}
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
-          $tag = if ("${{ github.event_name }}" -eq "workflow_dispatch") { "${{ inputs.tag }}" } else { "${{ github.ref_name }}" }
-          $codename = "${{ inputs.codename }}".Trim()
+          $tag = $env:RELEASE_TAG
+          $tagCommit = gh api "repos/$env:GITHUB_REPOSITORY/commits/$tag" --jq .sha
+          if ($LASTEXITCODE -ne 0 -or $tagCommit -ne $env:GITHUB_SHA) { throw "Tag and build commit differ." }
+          $codename = "$env:CODENAME".Trim()
           $title = if ($codename.Length -gt 0) { "$tag `"$codename`"" } else { $tag }
 
           $publishDir = Join-Path $env:RUNNER_TEMP "dhw-publish"
           $exe = Join-Path $publishDir "DiskHashWatch.exe"
           $sums = Join-Path $publishDir "SHA256SUMS.txt"
 
-          gh release view $tag *> $null
+          $isDraft = gh release view $tag --json isDraft --jq .isDraft 2>$null
           if ($LASTEXITCODE -eq 0) {
+            if ($isDraft -ne 'true') { throw "This release is already public." }
             gh release upload $tag $exe $sums --clobber
           } else {
             gh release create $tag $exe $sums `
-              --draft `
+              --verify-tag --draft `
               --title $title `
               --notes "Draft release created by GitHub Actions. Paste the bilingual (EN / ZH-CN) release notes and verify the codename before publishing."
           }

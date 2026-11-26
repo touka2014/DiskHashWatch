@@ -37,7 +37,7 @@ jobs:
         run: dotnet format analyzers DiskHashWatch.sln --no-restore --verify-no-changes --severity warn
 
       - name: Run regression suite
-        run: dotnet run --project Checks/DiskHashWatch.Checks.csproj -c Release --no-build -- "$env:RUNNER_TEMP\DiskHashWatch-ci.png"
+        run: dotnet run --project Checks/DiskHashWatch.Checks.csproj -c Release --no-build -- --scale "$env:RUNNER_TEMP\DiskHashWatch-ci.png"
 
       - name: Run local updater replacement & rollback check
         run: powershell.exe -NoProfile -ExecutionPolicy Bypass -File .\tools\Test-LocalUpdate.ps1
