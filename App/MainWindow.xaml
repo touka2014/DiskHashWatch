@@ -1,0 +1,660 @@
+<Window xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation" xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml" x:Class="DiskHashWatch.MainWindow" Title="DiskHashWatch" Icon="DiskHashWatch.ico" Width="1150" Height="790" MinWidth="860" MinHeight="610" WindowStartupLocation="CenterScreen" Background="#F5F6F8" Foreground="#1D2B39" FontFamily="{DynamicResource UI.FontFamily}" FontSize="13" UseLayoutRounding="True" SnapsToDevicePixels="True" TextOptions.TextFormattingMode="Display" Language="{DynamicResource UI.XmlLanguage}" PreviewKeyDown="Shortcut">
+  <Window.Resources>
+    <ResourceDictionary>
+      <ResourceDictionary.MergedDictionaries>
+        <ResourceDictionary Source="ConsoleTheme.xaml"/>
+      </ResourceDictionary.MergedDictionaries>
+    </ResourceDictionary>
+  </Window.Resources>
+  <DockPanel Background="#F5F6F8">
+    <Menu DockPanel.Dock="Top" Background="#F5F6F8" Padding="3,1">
+      <MenuItem Header="{DynamicResource UI.FileMenu}">
+        <MenuItem Header="{DynamicResource UI.ChooseRoot}" InputGestureText="Ctrl+O" Click="ChooseFolder"/>
+        <Separator/>
+        <MenuItem Name="ImportMenu" Header="{DynamicResource UI.ImportTrusted}" Click="ImportHashes"/>
+        <MenuItem Name="ExportMenu" Header="{DynamicResource UI.ExportHashes}" Click="ExportHashes"/>
+        <Separator/>
+        <MenuItem Header="{DynamicResource UI.CloseWindow}" InputGestureText="Alt+F4" Click="CloseClick"/>
+      </MenuItem>
+      <MenuItem Header="{DynamicResource UI.MonitorMenu}">
+        <MenuItem Name="VerifyMenu" Header="{DynamicResource UI.StartRound}" Click="MainClick"/>
+        <MenuItem Name="PauseMenu" Header="{DynamicResource UI.PauseBackground}" Click="PauseClick"/>
+        <Separator/>
+        <MenuItem Header="{DynamicResource UI.OpenSettings}" Tag="3" Click="ViewClick"/>
+      </MenuItem>
+      <MenuItem Header="{DynamicResource UI.ViewMenu}">
+        <MenuItem Header="{DynamicResource UI.Volumes}" Tag="4" Click="ViewClick"/>
+        <MenuItem Header="{DynamicResource UI.Files}" Tag="0" Click="ViewClick"/>
+        <MenuItem Header="{DynamicResource UI.Issues}" Tag="1" Click="ViewClick"/>
+        <MenuItem Header="{DynamicResource UI.History}" Tag="2" Click="ViewClick"/>
+        <Separator/>
+        <MenuItem Header="{DynamicResource UI.FindFiles}" InputGestureText="Ctrl+F" Click="FindClick"/>
+        <MenuItem Header="{DynamicResource UI.Refresh}" InputGestureText="F5" Click="RefreshClick"/>
+      </MenuItem>
+      <MenuItem x:Name="HelpMenu" Header="{DynamicResource UI.HelpMenu}" SubmenuOpened="HelpOpened">
+        <MenuItem Header="{DynamicResource UI.DiagnosticsFolder}" Click="OpenDiagnosticsClick"/>
+        <MenuItem x:Name="TraceFilesMenu" Header="{DynamicResource UI.TraceStart}" Click="TraceFilesClick"
+                  ToolTipService.ShowOnDisabled="True" ToolTip="{DynamicResource UI.TraceFilesHint}">
+          <MenuItem.HeaderTemplate>
+            <DataTemplate>
+              <StackPanel>
+                <TextBlock Text="{Binding}"/>
+                <TextBlock Text="{DynamicResource UI.TracePurpose}" FontSize="12" Foreground="{DynamicResource {x:Static SystemColors.GrayTextBrushKey}}"/>
+              </StackPanel>
+            </DataTemplate>
+          </MenuItem.HeaderTemplate>
+        </MenuItem>
+        <Separator/>
+        <MenuItem Header="{DynamicResource UI.About}" Click="AboutClick"/>
+      </MenuItem>
+    </Menu>
+    <Border DockPanel.Dock="Top" BorderBrush="{StaticResource Divider}" BorderThickness="0,1,0,1" Background="#F8F9FB">
+      <ToolBarTray IsLocked="True" Background="Transparent">
+        <ToolBar>
+          <Button Name="ChooseAction" Style="{StaticResource ToolAction}" Click="ChooseFolder" ToolTip="{DynamicResource UI.ChooseFolder}" AutomationProperties.Name="{DynamicResource UI.ChooseFolder}">
+            <StackPanel Orientation="Horizontal">
+              <Image Width="18" Height="18" Source="{StaticResource IconFolder}"/>
+              <TextBlock Name="ChooseActionLabel" Margin="5,0,0,0" VerticalAlignment="Center" Text="{DynamicResource UI.ChooseFolder}"/>
+            </StackPanel>
+          </Button>
+          <Separator/>
+          <Button Name="MainAction" Style="{StaticResource ToolAction}" Click="MainClick" ToolTip="{DynamicResource UI.Verify}" AutomationProperties.Name="{DynamicResource UI.Verify}">
+            <StackPanel Orientation="Horizontal">
+              <Image Width="18" Height="18" Source="{StaticResource IconRun}"/>
+              <TextBlock Name="MainActionLabel" Margin="5,0,0,0" VerticalAlignment="Center" Text="{DynamicResource UI.Verify}"/>
+            </StackPanel>
+          </Button>
+          <Button Name="PauseAction" Style="{StaticResource ToolAction}" Click="PauseClick" ToolTip="{DynamicResource UI.Pause}" AutomationProperties.Name="{DynamicResource UI.Pause}">
+            <StackPanel Orientation="Horizontal">
+              <Image Width="18" Height="18" Source="{StaticResource IconPause}"/>
+              <TextBlock Name="PauseActionLabel" Margin="5,0,0,0" VerticalAlignment="Center" Text="{DynamicResource UI.Pause}"/>
+            </StackPanel>
+          </Button>
+          <Separator/>
+          <Button Name="ImportAction" Style="{StaticResource ToolAction}" Click="ImportHashes" ToolTip="{DynamicResource UI.ImportManifest}" AutomationProperties.Name="{DynamicResource UI.ImportManifest}">
+            <StackPanel Orientation="Horizontal">
+              <Image Width="18" Height="18" Source="{StaticResource IconImport}"/>
+              <TextBlock Name="ImportActionLabel" Margin="5,0,0,0" VerticalAlignment="Center" Text="{DynamicResource UI.ImportManifest}"/>
+            </StackPanel>
+          </Button>
+          <Button Name="ExportAction" Style="{StaticResource ToolAction}" Click="ExportHashes" ToolTip="{DynamicResource UI.ExportManifest}" AutomationProperties.Name="{DynamicResource UI.ExportManifest}">
+            <StackPanel Orientation="Horizontal">
+              <Image Width="18" Height="18" Source="{StaticResource IconExport}"/>
+              <TextBlock Name="ExportActionLabel" Margin="5,0,0,0" VerticalAlignment="Center" Text="{DynamicResource UI.ExportManifest}"/>
+            </StackPanel>
+          </Button>
+          <Separator/>
+          <Button Name="RefreshAction" Style="{StaticResource ToolAction}" Click="RefreshClick" ToolTip="{DynamicResource UI.Refresh}" AutomationProperties.Name="{DynamicResource UI.Refresh}">
+            <StackPanel Orientation="Horizontal">
+              <Image Width="18" Height="18" Source="{StaticResource IconRefresh}"/>
+              <TextBlock Name="RefreshActionLabel" Margin="5,0,0,0" VerticalAlignment="Center" Text="{DynamicResource UI.Refresh}"/>
+            </StackPanel>
+          </Button>
+        </ToolBar>
+      </ToolBarTray>
+    </Border>
+    <Border DockPanel.Dock="Bottom" Padding="8,4" Background="#EBEFF3" BorderThickness="0,1,0,0" BorderBrush="{StaticResource Divider}">
+      <Grid>
+        <Grid.ColumnDefinitions>
+          <ColumnDefinition Width="Auto"/>
+          <ColumnDefinition Width="Auto"/>
+          <ColumnDefinition Width="Auto"/>
+          <ColumnDefinition Width="Auto"/>
+          <ColumnDefinition/>
+        </Grid.ColumnDefinitions>
+        <StackPanel Orientation="Horizontal" Margin="0,0,20,0">
+          <Ellipse Name="StatusLamp" Width="7" Height="7" Fill="#748393" Margin="3,0,8,0"/>
+          <TextBlock Name="Badge" Text="{DynamicResource UI.MonitorOff}"/>
+        </StackPanel>
+        <StackPanel Grid.Column="1" Orientation="Horizontal" Margin="0,0,20,0">
+          <TextBlock Text="{DynamicResource UI.IndexedPrefix}" Style="{StaticResource Caption}"/>
+          <TextBlock Name="CountFiles" Text="—"/>
+        </StackPanel>
+        <StackPanel Grid.Column="2" Orientation="Horizontal" Margin="0,0,20,0">
+          <TextBlock Text="{DynamicResource UI.QueuedPrefix}" Style="{StaticResource Caption}"/>
+          <TextBlock Name="CountQueue" Text="—"/>
+        </StackPanel>
+        <StackPanel Grid.Column="3" Orientation="Horizontal" Margin="0,0,20,0">
+          <TextBlock Text="{DynamicResource UI.IssuesPrefix}" Style="{StaticResource Caption}"/>
+          <TextBlock Name="CountFaults" Text="—"/>
+        </StackPanel>
+        <DockPanel Grid.Column="4">
+          <Button Name="TraceStatusButton" DockPanel.Dock="Right" Visibility="Collapsed" Margin="8,0,0,0"
+                  Style="{StaticResource SmallButton}" ToolTip="{DynamicResource UI.TraceStop}" Click="StopTraceClick"/>
+          <TextBlock Name="Footer" Style="{StaticResource Caption}" TextAlignment="Right" TextTrimming="CharacterEllipsis"/>
+        </DockPanel>
+      </Grid>
+    </Border>
+    <Grid>
+      <Grid.ColumnDefinitions>
+        <ColumnDefinition Width="219" MinWidth="155" MaxWidth="390"/>
+        <ColumnDefinition Width="4"/>
+        <ColumnDefinition MinWidth="490"/>
+      </Grid.ColumnDefinitions>
+      <DockPanel Background="#F8FAFC">
+        <Border Style="{StaticResource Band}" DockPanel.Dock="Top">
+          <TextBlock Text="{DynamicResource UI.Explorer}" Style="{StaticResource SectionText}"/>
+        </Border>
+        <DockPanel DockPanel.Dock="Bottom" LastChildFill="True" Background="#F5F7FA">
+          <Border DockPanel.Dock="Top" Style="{StaticResource Band}" BorderThickness="0,1,0,1">
+            <TextBlock Text="{DynamicResource UI.BackgroundTasks}" Style="{StaticResource SectionText}"/>
+          </Border>
+          <StackPanel Margin="11,8,11,11">
+            <TextBlock Name="Stage" Text="{DynamicResource UI.Disabled}" FontWeight="SemiBold" TextWrapping="Wrap"/>
+            <TextBlock Name="CurrentFile" Style="{StaticResource Caption}" Margin="0,4,0,0" TextTrimming="CharacterEllipsis"/>
+            <ProgressBar Name="FileBar" Height="5" Margin="0,6,0,6" Foreground="#4D80B5" Background="#DDE4EC" BorderThickness="0"/>
+            <TextBlock Name="LoadLabel" Style="{StaticResource Caption}" TextWrapping="Wrap"/>
+            <TextBlock Name="TrackingLabel" Style="{StaticResource Caption}" Margin="0,3,0,0" TextWrapping="Wrap" Visibility="Collapsed"/>
+            <TextBlock Name="ScheduleLabel" Style="{StaticResource Caption}" Margin="0,3,0,0" TextWrapping="Wrap"/>
+          </StackPanel>
+        </DockPanel>
+        <TreeView Name="ResourceTree" Background="Transparent" BorderThickness="0" Margin="3,6,2,0" SelectedItemChanged="TreeSelection" AutomationProperties.Name="{DynamicResource UI.DiskAndDatabase}"/>
+      </DockPanel>
+      <GridSplitter Grid.Column="1" ResizeDirection="Columns"/>
+      <Grid Grid.Column="2" Background="White">
+        <Grid.RowDefinitions>
+          <RowDefinition Height="39"/>
+          <RowDefinition Height="*"/>
+        </Grid.RowDefinitions>
+        <DockPanel Margin="13,0,12,0">
+          <Image DockPanel.Dock="Left" Name="ContextIcon" Source="{StaticResource IconPC}" Width="20" Height="20" Margin="0,0,8,0"/>
+          <TextBlock Name="ContextName" FontSize="15" FontWeight="SemiBold" VerticalAlignment="Center" Text="{DynamicResource UI.LocalVolumes}" TextTrimming="CharacterEllipsis"/>
+        </DockPanel>
+        <TabControl Name="WorkTabs" Grid.Row="1" Padding="0" SelectionChanged="TabChanged" Background="White" BorderThickness="0,1,0,0" BorderBrush="{StaticResource Divider}">
+          <TabItem Name="NavVolume" Tag="4" AutomationProperties.Name="{DynamicResource UI.Volumes}">
+            <TabItem.Header>
+              <StackPanel Orientation="Horizontal">
+                <Image Width="15" Height="15" Source="{StaticResource IconDrive}"/>
+                <TextBlock Margin="5,0,0,0" Text="{DynamicResource UI.Volumes}"/>
+              </StackPanel>
+            </TabItem.Header>
+            <Grid Name="VolumeView">
+              <Grid.RowDefinitions>
+                <RowDefinition Height="3*" MinHeight="125"/>
+                <RowDefinition Height="4"/>
+                <RowDefinition Height="2.5*" MinHeight="144"/>
+              </Grid.RowDefinitions>
+              <Grid>
+                <DataGrid Name="VolumeTable" SelectionChanged="VolumeSelected" AutomationProperties.Name="{DynamicResource UI.LocalVolumes}">
+                  <DataGrid.Columns>
+                    <DataGridTextColumn Binding="{Binding Letter}" Width="SizeToHeader" ElementStyle="{StaticResource CellText}">
+                      <DataGridTextColumn.Header>
+                        <TextBlock Text="{DynamicResource UI.Volume}"/>
+                      </DataGridTextColumn.Header>
+                    </DataGridTextColumn>
+                    <DataGridTextColumn Binding="{Binding Label}" Width="*" ElementStyle="{StaticResource CellText}">
+                      <DataGridTextColumn.Header>
+                        <TextBlock Text="{DynamicResource UI.VolumeLabel}"/>
+                      </DataGridTextColumn.Header>
+                    </DataGridTextColumn>
+                    <DataGridTextColumn Binding="{Binding Format}" Width="SizeToHeader" ElementStyle="{StaticResource CellText}">
+                      <DataGridTextColumn.Header>
+                        <TextBlock Text="{DynamicResource UI.FileSystem}"/>
+                      </DataGridTextColumn.Header>
+                    </DataGridTextColumn>
+                    <DataGridTextColumn Binding="{Binding TotalText}" Width="91" ElementStyle="{StaticResource CellText}">
+                      <DataGridTextColumn.Header>
+                        <TextBlock Text="{DynamicResource UI.Capacity}"/>
+                      </DataGridTextColumn.Header>
+                    </DataGridTextColumn>
+                    <DataGridTextColumn Binding="{Binding FreeText}" Width="91" ElementStyle="{StaticResource CellText}">
+                      <DataGridTextColumn.Header>
+                        <TextBlock Text="{DynamicResource UI.Free}"/>
+                      </DataGridTextColumn.Header>
+                    </DataGridTextColumn>
+                    <DataGridTemplateColumn Width="125">
+                      <DataGridTemplateColumn.Header>
+                        <TextBlock Text="{DynamicResource UI.UsedSpace}"/>
+                      </DataGridTemplateColumn.Header>
+                      <DataGridTemplateColumn.CellTemplate>
+                        <DataTemplate>
+                          <Grid>
+                            <Grid.ColumnDefinitions>
+                              <ColumnDefinition/>
+                              <ColumnDefinition Width="43"/>
+                            </Grid.ColumnDefinitions>
+                            <ProgressBar Height="7" BorderThickness="0" Foreground="#638AB7" Background="#DFE5EB" Value="{Binding UsedPercent, Mode=OneWay}"/>
+                            <TextBlock Grid.Column="1" HorizontalAlignment="Right" Text="{Binding Ratio}"/>
+                          </Grid>
+                        </DataTemplate>
+                      </DataGridTemplateColumn.CellTemplate>
+                    </DataGridTemplateColumn>
+                    <DataGridTextColumn Binding="{Binding Disk}" Width="68" ElementStyle="{StaticResource CellText}">
+                      <DataGridTextColumn.Header>
+                        <TextBlock Text="{DynamicResource UI.Device}"/>
+                      </DataGridTextColumn.Header>
+                    </DataGridTextColumn>
+                  </DataGrid.Columns>
+                </DataGrid>
+                <TextBlock Name="VolumeEmpty" Margin="12,42,12,6" IsHitTestVisible="False" VerticalAlignment="Top" HorizontalAlignment="Center" Foreground="#697786" Text="{DynamicResource UI.LoadingVolumes}"/>
+              </Grid>
+              <GridSplitter Grid.Row="1" ResizeDirection="Rows"/>
+              <DockPanel Grid.Row="2">
+                <Border DockPanel.Dock="Top" Style="{StaticResource Band}">
+                  <DockPanel>
+                    <Button Name="MonitorVolumeAction" DockPanel.Dock="Right" Click="UseVolume" Content="{DynamicResource UI.MonitorVolume}" Style="{StaticResource SmallButton}"/>
+                    <TextBlock Name="VolumeHeading" Style="{StaticResource SectionText}" Text="{DynamicResource UI.VolumeProperties}"/>
+                  </DockPanel>
+                </Border>
+                <ScrollViewer VerticalScrollBarVisibility="Auto">
+                  <StackPanel Margin="13,9">
+                    <Grid Height="52" Margin="0,2,0,6">
+                      <Grid.ColumnDefinitions>
+                        <ColumnDefinition Width="100"/>
+                        <ColumnDefinition/>
+                      </Grid.ColumnDefinitions>
+                      <Border Background="#EDF1F6" BorderBrush="#A9B7C5" BorderThickness="1" Padding="7,3">
+                        <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
+                          <Image Source="{StaticResource IconDrive}" Width="21" Height="21"/>
+                          <TextBlock Name="MapLetter" FontSize="16" FontWeight="SemiBold" Margin="7,0,0,0" VerticalAlignment="Center"/>
+                        </StackPanel>
+                      </Border>
+                      <Border Grid.Column="1" Margin="3,0,0,0" BorderThickness="1" BorderBrush="#9CABB9">
+                        <DockPanel>
+                          <Border DockPanel.Dock="Top" Height="4" Background="#4876AC"/>
+                          <Grid Margin="8,3">
+                            <Grid.RowDefinitions>
+                              <RowDefinition Height="*"/>
+                              <RowDefinition Height="8"/>
+                            </Grid.RowDefinitions>
+                            <TextBlock Name="MapLegend" VerticalAlignment="Center" TextTrimming="CharacterEllipsis"/>
+                            <ProgressBar Name="MapFill" Grid.Row="1" Foreground="#527EB0" Background="#E0E6EC" BorderThickness="0"/>
+                          </Grid>
+                        </DockPanel>
+                      </Border>
+                    </Grid>
+                    <Grid>
+                      <Grid.ColumnDefinitions>
+                        <ColumnDefinition Width="Auto"/>
+                        <ColumnDefinition/>
+                      </Grid.ColumnDefinitions>
+                      <Grid.RowDefinitions>
+                        <RowDefinition Height="Auto"/>
+                        <RowDefinition Height="Auto"/>
+                        <RowDefinition Height="Auto"/>
+                        <RowDefinition Height="Auto"/>
+                      </Grid.RowDefinitions>
+                      <TextBlock Grid.Row="0" Margin="0,4,16,4" Style="{StaticResource Caption}" Text="{DynamicResource UI.PhysicalDevice}"/>
+                      <TextBox Name="VolDisk" Grid.Row="0" Grid.Column="1" Style="{StaticResource ValueText}"/>
+                      <TextBlock Grid.Row="1" Margin="0,4,16,4" Style="{StaticResource Caption}" Text="{DynamicResource UI.LabelAndFileSystem}"/>
+                      <TextBox Name="VolLabel" Grid.Row="1" Grid.Column="1" Style="{StaticResource ValueText}"/>
+                      <TextBlock Grid.Row="2" Margin="0,4,16,4" Style="{StaticResource Caption}" Text="{DynamicResource UI.VolumeId}"/>
+                      <TextBox Name="VolId" Grid.Row="2" Grid.Column="1" Style="{StaticResource ValueText}" FontFamily="Consolas, Microsoft YaHei UI"/>
+                      <TextBlock Grid.Row="3" Margin="0,4,16,4" Style="{StaticResource Caption}" Text="{DynamicResource UI.MonitoredFolder}"/>
+                      <TextBox Name="VolScope" Grid.Row="3" Grid.Column="1" Style="{StaticResource ValueText}"/>
+                    </Grid>
+                  </StackPanel>
+                </ScrollViewer>
+              </DockPanel>
+            </Grid>
+          </TabItem>
+          <TabItem Name="Nav0" Tag="0" AutomationProperties.Name="{DynamicResource UI.Files}">
+            <TabItem.Header>
+              <StackPanel Orientation="Horizontal">
+                <Image Width="15" Height="15" Source="{StaticResource IconList}"/>
+                <TextBlock Margin="5,0,0,0" Text="{DynamicResource UI.Files}"/>
+              </StackPanel>
+            </TabItem.Header>
+            <Grid Name="Overview">
+              <Grid.RowDefinitions>
+                <RowDefinition Height="Auto"/>
+                <RowDefinition Height="*"/>
+                <RowDefinition Height="Auto"/>
+                <RowDefinition Height="4"/>
+                <RowDefinition Height="178" MinHeight="91"/>
+              </Grid.RowDefinitions>
+              <DockPanel Margin="9,7">
+                <TextBlock Text="{DynamicResource UI.Find}" DockPanel.Dock="Left" Style="{StaticResource Caption}" Margin="0,0,7,0"/>
+                <Grid>
+                  <Grid.ColumnDefinitions>
+                    <ColumnDefinition Width="*" MaxWidth="310"/>
+                  </Grid.ColumnDefinitions>
+                  <TextBox Name="FileSearch" TextChanged="FileSearchChanged" ToolTip="{DynamicResource UI.SearchHint}" AutomationProperties.Name="{DynamicResource UI.FindRecords}"/>
+                </Grid>
+              </DockPanel>
+              <Grid Grid.Row="1">
+                <DataGrid Name="FileTable" SelectionChanged="FileSelected" AutomationProperties.Name="{DynamicResource UI.FileRecords}">
+                  <DataGrid.Columns>
+                    <DataGridTextColumn Binding="{Binding Name}" Width="2*" ElementStyle="{StaticResource CellText}">
+                      <DataGridTextColumn.Header>
+                        <TextBlock Text="{DynamicResource UI.FileName}"/>
+                      </DataGridTextColumn.Header>
+                    </DataGridTextColumn>
+                    <DataGridTextColumn Binding="{Binding Kind}" Width="85" ElementStyle="{StaticResource StateText}">
+                      <DataGridTextColumn.Header>
+                        <TextBlock Text="{DynamicResource UI.Status}"/>
+                      </DataGridTextColumn.Header>
+                    </DataGridTextColumn>
+                    <DataGridTextColumn Binding="{Binding Size}" Width="84" ElementStyle="{StaticResource CellText}">
+                      <DataGridTextColumn.Header>
+                        <TextBlock Text="{DynamicResource UI.Size}"/>
+                      </DataGridTextColumn.Header>
+                    </DataGridTextColumn>
+                    <DataGridTextColumn Binding="{Binding When}" Width="126" ElementStyle="{StaticResource CellText}">
+                      <DataGridTextColumn.Header>
+                        <TextBlock Text="{DynamicResource UI.LastChecked}"/>
+                      </DataGridTextColumn.Header>
+                    </DataGridTextColumn>
+                    <DataGridTextColumn Binding="{Binding Folder}" Width="1.5*" ElementStyle="{StaticResource CellText}">
+                      <DataGridTextColumn.Header>
+                        <TextBlock Text="{DynamicResource UI.Directory}"/>
+                      </DataGridTextColumn.Header>
+                    </DataGridTextColumn>
+                  </DataGrid.Columns>
+                </DataGrid>
+                <TextBlock Name="FileEmpty" Margin="12,42,12,6" IsHitTestVisible="False" VerticalAlignment="Top" HorizontalAlignment="Center" Foreground="#697786" Text="{DynamicResource UI.NoFiles}"/>
+              </Grid>
+              <DockPanel Grid.Row="2" Margin="10,4">
+                <StackPanel DockPanel.Dock="Right" Orientation="Horizontal">
+                  <Button Name="PrevFiles" Content="{DynamicResource UI.PreviousPage}" Style="{StaticResource SmallButton}" Click="PrevPage"/>
+                  <Button Name="NextFiles" Content="{DynamicResource UI.NextPage}" Margin="5,0,0,0" Style="{StaticResource SmallButton}" Click="NextPage"/>
+                </StackPanel>
+                <TextBlock Name="PageLabel" Style="{StaticResource Caption}"/>
+              </DockPanel>
+              <GridSplitter Grid.Row="3" ResizeDirection="Rows"/>
+              <DockPanel Grid.Row="4">
+                <Border Style="{StaticResource Band}" DockPanel.Dock="Top">
+                  <TextBlock Text="{DynamicResource UI.FileProperties}" Style="{StaticResource SectionText}"/>
+                </Border>
+                <ScrollViewer VerticalScrollBarVisibility="Auto">
+                  <Grid Margin="13,7">
+                    <Grid.RowDefinitions>
+                      <RowDefinition Height="Auto"/>
+                      <RowDefinition Height="Auto"/>
+                      <RowDefinition Height="Auto"/>
+                      <RowDefinition Height="Auto"/>
+                      <RowDefinition Height="Auto"/>
+                    </Grid.RowDefinitions>
+                    <Grid.ColumnDefinitions>
+                      <ColumnDefinition Width="Auto"/>
+                      <ColumnDefinition/>
+                    </Grid.ColumnDefinitions>
+                    <TextBlock Grid.Row="0" Margin="0,4,16,4" Style="{StaticResource Caption}" Text="{DynamicResource UI.RelativePath}"/>
+                    <TextBox Name="FilePath" Grid.Row="0" Grid.Column="1" Margin="0,2" Style="{StaticResource ValueText}" Text="—"/>
+                    <TextBlock Grid.Row="1" Margin="0,4,16,4" Style="{StaticResource Caption}" Text="{DynamicResource UI.BaselineHash}"/>
+                    <TextBox Name="FileDigest" Grid.Row="1" Grid.Column="1" Margin="0,2" FontFamily="Consolas, Microsoft YaHei UI" Style="{StaticResource ValueText}" Text="—"/>
+                    <TextBlock Grid.Row="2" Margin="0,4,16,4" Style="{StaticResource Caption}" Text="{DynamicResource UI.LastMeasured}"/>
+                    <TextBox Name="FileActual" Grid.Row="2" Grid.Column="1" Margin="0,2" FontFamily="Consolas, Microsoft YaHei UI" Style="{StaticResource ValueText}" Text="—"/>
+                    <TextBlock Grid.Row="3" Margin="0,4,16,4" Style="{StaticResource Caption}" Text="{DynamicResource UI.CheckResult}"/>
+                    <TextBox Name="FileResult" Grid.Row="3" Grid.Column="1" Margin="0,2" Style="{StaticResource ValueText}" Text="—"/>
+                    <TextBlock Grid.Row="4" Margin="0,4,16,4" Style="{StaticResource Caption}" Text="{DynamicResource UI.LastLocation}"/>
+                    <TextBox Name="FileLocation" Grid.Row="4" Grid.Column="1" Margin="0,2" Style="{StaticResource ValueText}" Text="—"/>
+                  </Grid>
+                </ScrollViewer>
+              </DockPanel>
+            </Grid>
+          </TabItem>
+          <TabItem Name="Nav1" Tag="1" AutomationProperties.Name="{DynamicResource UI.Issues}">
+            <TabItem.Header>
+              <StackPanel Orientation="Horizontal">
+                <Image Width="15" Height="15" Source="{StaticResource IconAlert}"/>
+                <TextBlock Margin="5,0,0,0" Text="{DynamicResource UI.Issues}"/>
+              </StackPanel>
+            </TabItem.Header>
+            <Grid Name="Issues">
+              <Grid.RowDefinitions>
+                <RowDefinition Height="Auto"/>
+                <RowDefinition Height="*"/>
+                <RowDefinition Height="4"/>
+                <RowDefinition Height="173" MinHeight="105"/>
+              </Grid.RowDefinitions>
+              <DockPanel Margin="9,7">
+                <Button Name="ExportIssuesAction" DockPanel.Dock="Right" Content="{DynamicResource UI.ExportIssues}" Click="ExportIssues" Style="{StaticResource SmallButton}"/>
+                <TextBlock Name="IssueCount" DockPanel.Dock="Right" Style="{StaticResource Caption}" Margin="8,0"/>
+                <TextBlock DockPanel.Dock="Left" Text="{DynamicResource UI.Find}" Style="{StaticResource Caption}" Margin="0,0,7,0"/>
+                <Grid>
+                  <Grid.ColumnDefinitions>
+                    <ColumnDefinition Width="*" MaxWidth="250"/>
+                  </Grid.ColumnDefinitions>
+                  <TextBox Name="IssueSearch" TextChanged="SearchChanged" AutomationProperties.Name="{DynamicResource UI.FindIssues}"/>
+                </Grid>
+              </DockPanel>
+              <Grid Grid.Row="1">
+                <DataGrid Name="IssueTable" SelectionChanged="IssueSelected" AutomationProperties.Name="{DynamicResource UI.Issues}">
+                  <DataGrid.Columns>
+                    <DataGridTextColumn Binding="{Binding Kind}" Width="SizeToCells" MinWidth="116" ElementStyle="{StaticResource StateText}">
+                      <DataGridTextColumn.Header>
+                        <TextBlock Text="{DynamicResource UI.Status}"/>
+                      </DataGridTextColumn.Header>
+                    </DataGridTextColumn>
+                    <DataGridTextColumn Binding="{Binding Path}" Width="*" ElementStyle="{StaticResource CellText}">
+                      <DataGridTextColumn.Header>
+                        <TextBlock Text="{DynamicResource UI.RelativePath}"/>
+                      </DataGridTextColumn.Header>
+                    </DataGridTextColumn>
+                    <DataGridTextColumn Binding="{Binding When}" Width="156" ElementStyle="{StaticResource CellText}">
+                      <DataGridTextColumn.Header>
+                        <TextBlock Text="{DynamicResource UI.CheckedAt}"/>
+                      </DataGridTextColumn.Header>
+                    </DataGridTextColumn>
+                  </DataGrid.Columns>
+                </DataGrid>
+                <TextBlock Name="IssueEmpty" Margin="12,42,12,6" IsHitTestVisible="False" VerticalAlignment="Top" HorizontalAlignment="Center" Foreground="#697786" Text="{DynamicResource UI.NoIssues}"/>
+              </Grid>
+              <GridSplitter Grid.Row="2" ResizeDirection="Rows"/>
+              <DockPanel Grid.Row="3">
+                <Border DockPanel.Dock="Top" Style="{StaticResource Band}">
+                  <DockPanel>
+                    <Button Name="AcceptAction" DockPanel.Dock="Right" Content="{DynamicResource UI.AcceptVersion}" Click="AcceptClick" Style="{StaticResource SmallButton}" IsEnabled="False"/>
+                    <Button Name="RelinkAction" DockPanel.Dock="Right" Content="{DynamicResource UI.LocateFile}" Click="LocateClick" Style="{StaticResource SmallButton}" Margin="0,0,5,0" Visibility="Collapsed"/>
+                    <TextBlock Text="{DynamicResource UI.DifferenceDetails}" Style="{StaticResource SectionText}"/>
+                  </DockPanel>
+                </Border>
+                <ScrollViewer VerticalScrollBarVisibility="Auto">
+                  <Grid Margin="13,7">
+                    <Grid.RowDefinitions>
+                      <RowDefinition Height="Auto"/>
+                      <RowDefinition Height="Auto"/>
+                      <RowDefinition Height="Auto"/>
+                      <RowDefinition Height="Auto"/>
+                      <RowDefinition Height="Auto"/>
+                    </Grid.RowDefinitions>
+                    <Grid.ColumnDefinitions>
+                      <ColumnDefinition Width="Auto"/>
+                      <ColumnDefinition/>
+                    </Grid.ColumnDefinitions>
+                    <TextBlock Grid.Row="0" Margin="0,4,16,4" Style="{StaticResource Caption}" Text="{DynamicResource UI.RelativePath}"/>
+                    <TextBox Name="IssuePath" Grid.Row="0" Grid.Column="1" Margin="0,2" Style="{StaticResource ValueText}" Text="—"/>
+                    <TextBlock Grid.Row="1" Margin="0,4,16,4" Style="{StaticResource Caption}" Text="{DynamicResource UI.Reason}"/>
+                    <TextBox Name="IssueDetail" Grid.Row="1" Grid.Column="1" Margin="0,2" Style="{StaticResource ValueText}" Text="—"/>
+                    <TextBlock Grid.Row="2" Margin="0,4,16,4" Style="{StaticResource Caption}" Text="{DynamicResource UI.BaselineHash}"/>
+                    <TextBox Name="IssueExpected" Grid.Row="2" Grid.Column="1" Margin="0,2" FontFamily="Consolas, Microsoft YaHei UI" Style="{StaticResource ValueText}" Text="—"/>
+                    <TextBlock Grid.Row="3" Margin="0,4,16,4" Style="{StaticResource Caption}" Text="{DynamicResource UI.MeasuredHash}"/>
+                    <TextBox Name="IssueActual" Grid.Row="3" Grid.Column="1" Margin="0,2" FontFamily="Consolas, Microsoft YaHei UI" Style="{StaticResource ValueText}" Text="—"/>
+                    <StackPanel Name="LocationHints" Grid.ColumnSpan="2" Grid.Row="4" Visibility="Collapsed" Margin="0,5">
+                      <TextBlock Style="{StaticResource Caption}" Text="{DynamicResource UI.SameHashLocations}"/>
+                      <TextBox Name="LocationPaths" Margin="0,3" Style="{StaticResource ValueText}" TextWrapping="Wrap"/>
+                    </StackPanel>
+                  </Grid>
+                </ScrollViewer>
+              </DockPanel>
+            </Grid>
+          </TabItem>
+          <TabItem Name="Nav2" Tag="2" AutomationProperties.Name="{DynamicResource UI.History}">
+            <TabItem.Header>
+              <StackPanel Orientation="Horizontal">
+                <Image Width="15" Height="15" Source="{StaticResource IconClock}"/>
+                <TextBlock Margin="5,0,0,0" Text="{DynamicResource UI.History}"/>
+              </StackPanel>
+            </TabItem.Header>
+            <Grid Name="History">
+              <Grid.RowDefinitions>
+                <RowDefinition Height="Auto"/>
+                <RowDefinition Height="*"/>
+                <RowDefinition Height="4"/>
+                <RowDefinition Height="181" MinHeight="100"/>
+              </Grid.RowDefinitions>
+              <DockPanel Margin="9,7">
+                <Button Name="ExportRoundAction" DockPanel.Dock="Right" Content="{DynamicResource UI.ExportRound}" Click="ExportRound" Style="{StaticResource SmallButton}"/>
+                <TextBlock Name="HistoryScope" Style="{StaticResource Caption}" Text="{DynamicResource UI.RecentRounds}"/>
+              </DockPanel>
+              <Grid Grid.Row="1">
+                <DataGrid Name="RoundTable" SelectionChanged="RoundSelected" AutomationProperties.Name="{DynamicResource UI.History}">
+                  <DataGrid.Columns>
+                    <DataGridTextColumn Binding="{Binding Id}" Width="58" ElementStyle="{StaticResource CellText}">
+                      <DataGridTextColumn.Header>
+                        <TextBlock Text="{DynamicResource UI.Round}"/>
+                      </DataGridTextColumn.Header>
+                    </DataGridTextColumn>
+                    <DataGridTextColumn Binding="{Binding When}" Width="1.1*" ElementStyle="{StaticResource CellText}">
+                      <DataGridTextColumn.Header>
+                        <TextBlock Text="{DynamicResource UI.StartedAt}"/>
+                      </DataGridTextColumn.Header>
+                    </DataGridTextColumn>
+                    <DataGridTextColumn Binding="{Binding Result}" Width="*" ElementStyle="{StaticResource CellText}">
+                      <DataGridTextColumn.Header>
+                        <TextBlock Text="{DynamicResource UI.Result}"/>
+                      </DataGridTextColumn.Header>
+                    </DataGridTextColumn>
+                    <DataGridTextColumn Binding="{Binding Progress}" Width="*" ElementStyle="{StaticResource CellText}">
+                      <DataGridTextColumn.Header>
+                        <TextBlock Text="{DynamicResource UI.CheckedTotal}"/>
+                      </DataGridTextColumn.Header>
+                    </DataGridTextColumn>
+                    <DataGridTextColumn Binding="{Binding Faults}" Width="60" ElementStyle="{StaticResource CellText}">
+                      <DataGridTextColumn.Header>
+                        <TextBlock Text="{DynamicResource UI.IssueCount}"/>
+                      </DataGridTextColumn.Header>
+                    </DataGridTextColumn>
+                    <DataGridTextColumn Binding="{Binding Unregistered}" Width="SizeToHeader" ElementStyle="{StaticResource CellText}">
+                      <DataGridTextColumn.Header>
+                        <TextBlock Text="{DynamicResource UI.Unindexed}"/>
+                      </DataGridTextColumn.Header>
+                    </DataGridTextColumn>
+                  </DataGrid.Columns>
+                </DataGrid>
+                <TextBlock Name="RoundEmpty" Margin="12,42,12,6" IsHitTestVisible="False" VerticalAlignment="Top" HorizontalAlignment="Center" Foreground="#697786" Text="{DynamicResource UI.NoRounds}"/>
+              </Grid>
+              <GridSplitter Grid.Row="2" ResizeDirection="Rows"/>
+              <DockPanel Grid.Row="3">
+                <Border DockPanel.Dock="Top" Style="{StaticResource Band}">
+                  <TextBlock Name="RoundHeading" Text="{DynamicResource UI.RoundIssues}" Style="{StaticResource SectionText}" TextTrimming="CharacterEllipsis"/>
+                </Border>
+                <Grid>
+                  <DataGrid Name="RoundIssueTable" AutomationProperties.Name="{DynamicResource UI.HistoricalIssues}">
+                    <DataGrid.Columns>
+                      <DataGridTextColumn Binding="{Binding Kind}" Width="94" ElementStyle="{StaticResource StateText}">
+                        <DataGridTextColumn.Header>
+                          <TextBlock Text="{DynamicResource UI.Status}"/>
+                        </DataGridTextColumn.Header>
+                      </DataGridTextColumn>
+                      <DataGridTextColumn Binding="{Binding Path}" Width="1.4*" ElementStyle="{StaticResource CellText}">
+                        <DataGridTextColumn.Header>
+                          <TextBlock Text="{DynamicResource UI.RelativePath}"/>
+                        </DataGridTextColumn.Header>
+                      </DataGridTextColumn>
+                      <DataGridTextColumn Binding="{Binding DisplayDetail}" Width="*" ElementStyle="{StaticResource CellText}">
+                        <DataGridTextColumn.Header>
+                          <TextBlock Text="{DynamicResource UI.Reason}"/>
+                        </DataGridTextColumn.Header>
+                      </DataGridTextColumn>
+                    </DataGrid.Columns>
+                  </DataGrid>
+                  <TextBlock Name="PastEmpty" Margin="12,42,12,6" IsHitTestVisible="False" VerticalAlignment="Top" HorizontalAlignment="Center" Foreground="#697786" Text="{DynamicResource UI.SelectRound}"/>
+                </Grid>
+              </DockPanel>
+            </Grid>
+          </TabItem>
+          <TabItem Name="Nav3" Tag="3" AutomationProperties.Name="{DynamicResource UI.Settings}">
+            <TabItem.Header>
+              <StackPanel Orientation="Horizontal">
+                <Image Width="15" Height="15" Source="{StaticResource IconSettings}"/>
+                <TextBlock Margin="5,0,0,0" Text="{DynamicResource UI.Settings}"/>
+              </StackPanel>
+            </TabItem.Header>
+            <DockPanel Name="Options">
+              <Border DockPanel.Dock="Bottom" Background="#F5F7F9" BorderBrush="{StaticResource Divider}" BorderThickness="0,1,0,0" Padding="14,8">
+                <StackPanel Orientation="Horizontal" HorizontalAlignment="Right">
+                  <Button Content="{DynamicResource UI.UndoChanges}" Click="UndoSettings" Style="{StaticResource SmallButton}"/>
+                  <Button Name="SaveAction" Content="{DynamicResource UI.SaveEnable}" Click="SaveClick" Style="{StaticResource PrimaryButton}" Margin="8,0,0,0" FontWeight="SemiBold"/>
+                </StackPanel>
+              </Border>
+              <Border Name="SettingsNotice" DockPanel.Dock="Top" Visibility="Collapsed" Padding="13,8" Background="#FFF4DA">
+                <TextBlock Name="SettingsNoticeText" Foreground="#663C08" TextWrapping="Wrap" AutomationProperties.LiveSetting="Assertive"/>
+              </Border>
+              <ScrollViewer VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled">
+                <Grid Margin="19,1,24,12" MaxWidth="870" HorizontalAlignment="Stretch">
+                  <Grid.RowDefinitions>
+                    <RowDefinition Height="Auto"/>
+                    <RowDefinition Height="Auto"/>
+                    <RowDefinition Height="Auto"/>
+                    <RowDefinition Height="Auto"/>
+                    <RowDefinition Height="Auto"/>
+                    <RowDefinition Height="Auto"/>
+                    <RowDefinition Height="Auto"/>
+                    <RowDefinition Height="Auto"/>
+                    <RowDefinition Height="Auto"/>
+                    <RowDefinition Height="Auto"/>
+                    <RowDefinition Height="Auto"/>
+                    <RowDefinition Height="Auto"/>
+                    <RowDefinition Height="Auto"/>
+                    <RowDefinition Height="Auto"/>
+                  </Grid.RowDefinitions>
+                  <Grid.ColumnDefinitions>
+                    <ColumnDefinition Width="133"/>
+                    <ColumnDefinition Width="*"/>
+                    <ColumnDefinition Width="Auto"/>
+                  </Grid.ColumnDefinitions>
+                  <DockPanel Grid.Row="0" Grid.ColumnSpan="3" Margin="0,15,0,7">
+                    <TextBlock DockPanel.Dock="Left" FontWeight="SemiBold" Foreground="#26568B" Text="{DynamicResource UI.Interface}" Margin="0,0,10,0"/>
+                    <Border VerticalAlignment="Center" Height="1" Background="#D7DFE6"/>
+                  </DockPanel>
+                  <TextBlock Grid.Row="1" Style="{StaticResource Caption}" Text="{DynamicResource UI.Language}"/>
+                  <ComboBox Name="LanguageBox" Grid.Row="1" Grid.Column="1" Grid.ColumnSpan="2" HorizontalAlignment="Left" Width="192" AutomationProperties.Name="{DynamicResource UI.Language}" SelectedValuePath="Tag" SelectionChanged="OnLanguageChanged">
+                    <ComboBoxItem Tag="zh-Hans" Content="简体中文"/>
+                    <ComboBoxItem Tag="en" Content="English"/>
+                    <ComboBoxItem Tag="ja" Content="日本語"/>
+                  </ComboBox>
+                  <DockPanel Grid.Row="2" Grid.ColumnSpan="3" Margin="0,15,0,7">
+                    <TextBlock DockPanel.Dock="Left" FontWeight="SemiBold" Foreground="#26568B" Text="{DynamicResource UI.MonitoringScope}" Margin="0,0,10,0"/>
+                    <Border VerticalAlignment="Center" Height="1" Background="#D7DFE6"/>
+                  </DockPanel>
+                  <TextBlock Grid.Row="3" Text="{DynamicResource UI.DataFolder}" Style="{StaticResource Caption}"/>
+                  <TextBox Name="RootBox" Grid.Row="3" Grid.Column="1" AutomationProperties.Name="{DynamicResource UI.DataFolder}" ToolTip="{DynamicResource UI.FolderHint}"/>
+                  <Button Grid.Row="3" Grid.Column="2" Margin="7,0,0,0" Content="{DynamicResource UI.Browse}" Click="Browse" Style="{StaticResource SmallButton}"/>
+                  <CheckBox Grid.Row="4" Grid.Column="1" Grid.ColumnSpan="2" Name="LoginBox" Margin="0,9,0,0" Content="{DynamicResource UI.StartAtLogin}"/>
+                  <DockPanel Grid.Row="5" Grid.ColumnSpan="3" Margin="0,15,0,7">
+                    <TextBlock DockPanel.Dock="Left" FontWeight="SemiBold" Foreground="#26568B" Text="{DynamicResource UI.ReadConditions}" Margin="0,0,10,0"/>
+                    <Border VerticalAlignment="Center" Height="1" Background="#D7DFE6"/>
+                  </DockPanel>
+                  <TextBlock Grid.Row="6" Style="{StaticResource Caption}" Text="{DynamicResource UI.FileSettleTime}" Margin="0,5"/>
+                  <DockPanel Grid.Row="6" Grid.Column="1" Grid.ColumnSpan="2" Margin="0,4">
+                    <TextBox Name="QuietBox" Width="76" AutomationProperties.Name="{DynamicResource UI.FileSettleTime}" DockPanel.Dock="Left"/>
+                    <TextBlock Style="{StaticResource Caption}" Margin="10,0" Text="{DynamicResource UI.SettleHelp}" TextWrapping="Wrap"/>
+                  </DockPanel>
+                  <TextBlock Grid.Row="7" Style="{StaticResource Caption}" Text="{DynamicResource UI.DiskIdleTime}" Margin="0,5"/>
+                  <DockPanel Grid.Row="7" Grid.Column="1" Grid.ColumnSpan="2" Margin="0,4">
+                    <TextBox Name="IdleBox" Width="76" AutomationProperties.Name="{DynamicResource UI.DiskIdleTime}" DockPanel.Dock="Left"/>
+                    <TextBlock Name="IdleHint" Style="{StaticResource Caption}" Margin="10,0" Text="{DynamicResource UI.IdleHelp}" TextWrapping="Wrap"/>
+                  </DockPanel>
+                  <TextBlock Grid.Row="8" Style="{StaticResource Caption}" Text="{DynamicResource UI.ActivityLimit}" Margin="0,5"/>
+                  <DockPanel Grid.Row="8" Grid.Column="1" Grid.ColumnSpan="2" Margin="0,4">
+                    <TextBox Name="BusyBox" Width="76" AutomationProperties.Name="{DynamicResource UI.ActivityLimit}" DockPanel.Dock="Left"/>
+                    <TextBlock Name="BusyHint" Style="{StaticResource Caption}" Margin="10,0" Text="{DynamicResource UI.ActivityHelp}" TextWrapping="Wrap"/>
+                  </DockPanel>
+                  <DockPanel Grid.Row="9" Grid.ColumnSpan="3" Margin="0,15,0,7">
+                    <TextBlock DockPanel.Dock="Left" FontWeight="SemiBold" Foreground="#26568B" Text="{DynamicResource UI.Schedule}" Margin="0,0,10,0"/>
+                    <Border VerticalAlignment="Center" Height="1" Background="#D7DFE6"/>
+                  </DockPanel>
+                  <CheckBox Name="WeeklyBox" Grid.Row="10" Grid.Column="1" Grid.ColumnSpan="2" Margin="0,3" Content="{DynamicResource UI.VerifyWeekly}"/>
+                  <TextBlock Grid.Row="11" Style="{StaticResource Caption}" Text="{DynamicResource UI.RunAt}"/>
+                  <WrapPanel Grid.Row="11" Grid.Column="1" Grid.ColumnSpan="2" Orientation="Horizontal" Margin="0,5" IsEnabled="{Binding IsChecked, ElementName=WeeklyBox}">
+                    <ComboBox Name="DayBox" Width="128" AutomationProperties.Name="{DynamicResource UI.Weekday}"/>
+                    <TextBox Name="HourBox" Width="72" Margin="8,0" AutomationProperties.Name="{DynamicResource UI.RunAt}"/>
+                    <TextBlock Style="{StaticResource Caption}" Text="{DynamicResource UI.LocalTime}" Margin="0,3"/>
+                  </WrapPanel>
+                  <DockPanel Grid.Row="12" Grid.ColumnSpan="3" Margin="0,15,0,7">
+                    <TextBlock DockPanel.Dock="Left" FontWeight="SemiBold" Foreground="#26568B" Text="{DynamicResource UI.Database}" Margin="0,0,10,0"/>
+                    <Border VerticalAlignment="Center" Height="1" Background="#D7DFE6"/>
+                  </DockPanel>
+                  <TextBlock Grid.Row="13" Style="{StaticResource Caption}" Text="{DynamicResource UI.Location}"/>
+                  <TextBox Name="SettingsDb" Grid.Row="13" Grid.Column="1" Grid.ColumnSpan="2" Style="{StaticResource ValueText}" TextWrapping="Wrap"/>
+                </Grid>
+              </ScrollViewer>
+            </DockPanel>
+          </TabItem>
+        </TabControl>
+      </Grid>
+    </Grid>
+  </DockPanel>
+</Window>
