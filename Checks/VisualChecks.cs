@@ -424,7 +424,7 @@ internal static class VisualChecks
                 using (var dc = drawing.RenderOpen())
                 {
                     var bounds = new Rect(tabs.RenderSize);
-                    dc.DrawRectangle(Brushes.White, null, bounds);
+                    dc.DrawRectangle(tabs.Background ?? window.Background ?? Brushes.White, null, bounds);
                     dc.DrawRectangle(new VisualBrush(tabs), null, bounds);
                 }
                 SaveBitmap(drawing, tabs.RenderSize, Path.Combine(directory, stem + "-demo-" + code + ".png"));

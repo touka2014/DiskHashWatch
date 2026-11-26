@@ -276,12 +276,12 @@ internal static class DynamicUiStrings
             "Used {0}    ·    Free {1}    ·    Capacity {2}",
             "使用済み {0}    ·    空き {1}    ·    容量 {2}"
         );
-        add(
-            "View.NoFolder",
+        add("View.NoFolder",
             "此卷未设置监控目录",
             "No monitored folder on this volume",
             "このボリュームには監視フォルダーが設定されていません"
         );
         add("View.Disconnected", "未连接", "Disconnected", "未接続");
+        add("View.Copied", "已复制", "Copied", "コピー済み");
     }
 }

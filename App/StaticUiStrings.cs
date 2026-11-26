@@ -102,6 +102,12 @@ internal static class StaticUiStrings
         add("UI.SaveEnable", "保存并启用", "Save and enable", "保存して有効化");
         add("UI.Interface", "界面", "Interface", "表示設定");
         add("UI.Language", "界面语言", "Display language", "表示言語");
+        add("UI.Theme", "外观主题", "Appearance", "テーマ");
+        add("UI.ThemeSystem", "跟随系统", "Use system setting", "システム設定に従う");
+        add("UI.ThemeLight", "浅色", "Light", "ライト");
+        add("UI.ThemeDark", "深色", "Dark", "ダーク");
+        add("UI.Copy", "复制", "Copy", "コピー");
+        add("UI.All", "全部", "All", "すべて");
         add("UI.MonitoringScope", "监控范围", "Monitoring scope", "監視対象");
         add("UI.DataFolder", "数据目录", "Data folder", "データフォルダー");
         add("UI.FolderHint", "选择本机 NTFS、ReFS、exFAT 或 FAT32 卷上的目录。", "Choose a folder on a local NTFS, ReFS, exFAT, or FAT32 volume.", "ローカルの NTFS、ReFS、exFAT、FAT32 ボリューム上のフォルダーを選択してください。");

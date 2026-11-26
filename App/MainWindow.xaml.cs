@@ -61,12 +61,14 @@ public partial class MainWindow : Window
 
     public MainWindow(Settings initial, string stateHome, string? loadError = null, bool startMonitoring = true)
     {
+        Theme.Initialize(stateHome);
         L.Initialize(stateHome);
         InitializeComponent();
         settings = initial;
         home = stateHome;
         diagnostics = new RuntimeDiagnostics(home);
         ConfigureLanguage();
+        ThemeBox.SelectedValue = Theme.Mode;
         try
         {
             if (settings.Enabled && !string.IsNullOrEmpty(settings.Root))
@@ -136,6 +138,46 @@ public partial class MainWindow : Window
         catch (Exception ex)
         {
             LanguageBox.SelectedValue = L.Language;
+            Error(ex.Message);
+        }
+    }
+
+    void OnThemeChanged(object sender, SelectionChangedEventArgs e)
+    {
+        if (!ready || ThemeBox.SelectedValue is not string mode || mode == Theme.Mode)
+            return;
+        try
+        {
+            Theme.SetMode(mode);
+        }
+        catch (Exception ex)
+        {
+            ThemeBox.SelectedValue = Theme.Mode;
+            Error(ex.Message);
+        }
+    }
+
+    void CopyHashClick(object sender, RoutedEventArgs e)
+    {
+        if (sender is not Button { Tag: string target } button || FindName(target) is not TextBox box)
+            return;
+        string value = box.Text.Trim();
+        if (string.IsNullOrEmpty(value) || value == "—")
+            return;
+        try
+        {
+            Clipboard.SetText(value);
+            button.Content = L.T("View.Copied");
+            var reset = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(1400) };
+            reset.Tick += (_, _) =>
+            {
+                reset.Stop();
+                button.SetResourceReference(ContentControl.ContentProperty, "UI.Copy");
+            };
+            reset.Start();
+        }
+        catch (Exception ex)
+        {
             Error(ex.Message);
         }
     }
@@ -264,11 +306,7 @@ public partial class MainWindow : Window
         MainAction.IsEnabled = VerifyMenu.IsEnabled =
             available && engine?.Paused != true && summary?.Files > 0 && summary.Latest?.Ended != 0;
         PauseAction.IsEnabled = PauseMenu.IsEnabled = available;
-        ImportAction.IsEnabled =
-            ImportMenu.IsEnabled =
-            ExportAction.IsEnabled =
-            ExportMenu.IsEnabled =
-                available;
+        ImportMenu.IsEnabled = ExportMenu.IsEnabled = available;
         ExportIssuesAction.IsEnabled = available && summary?.Faults > 0;
         ExportRoundAction.IsEnabled = available && RoundTable.SelectedItem != null;
         PrevFiles.IsEnabled = available && previousCursors.Count > 0;
@@ -290,14 +328,23 @@ public partial class MainWindow : Window
             ScheduleLabel.Text = L.T("View.NoSchedule");
             FileEmpty.Text = L.T("View.FilesSetup");
             IssueCount.Text = L.T("View.IssueCount", 0);
+            SideFileCount.Text = "";
+            SideIssueBadge.Visibility = Visibility.Collapsed;
+            CountFaults.SetResourceReference(TextBlock.ForegroundProperty, "TextFillColorPrimaryBrush");
+            StatusLamp.SetResourceReference(System.Windows.Shapes.Shape.FillProperty, "TextFillColorTertiaryBrush");
             HistoryScope.Text = L.T("View.NoHistory");
             PageLabel.Text = L.T("View.NoRecords");
             return;
         }
         var a = current.Activity;
         Badge.Text = Stage.Text = current.Paused ? L.T("View.Paused") : CoreText.Display(a.Stage);
-        StatusLamp.Fill =
-            current.Paused || a.Stage == "等待恢复" ? Brushes.DarkGoldenrod : Brushes.SeaGreen;
+        StatusLamp.SetResourceReference(
+            System.Windows.Shapes.Shape.FillProperty,
+            current.Paused || a.Stage == "等待恢复"
+                ? "SystemFillColorCautionBrush"
+                : "SystemFillColorSuccessBrush"
+        );
+        PauseActionIcon.Text = current.Paused ? "\uE768" : "\uE769";
         CurrentFile.Text =
             a.Note.Length > 0 ? CoreText.Display(a.Note)
             : a.File.Length > 0 ? a.File
@@ -362,6 +409,13 @@ public partial class MainWindow : Window
             CountFiles.Text = summary.Files.ToString("N0", UiCulture);
             CountQueue.Text = summary.Pending.ToString("N0", UiCulture);
             CountFaults.Text = summary.Faults.ToString("N0", UiCulture);
+            CountFaults.SetResourceReference(
+                TextBlock.ForegroundProperty,
+                summary.Faults > 0 ? "SystemFillColorCriticalBrush" : "TextFillColorPrimaryBrush"
+            );
+            SideFileCount.Text = summary.Files > 0 ? summary.Files.ToString("N0", UiCulture) : "";
+            SideIssueCount.Text = summary.Faults.ToString("N0", UiCulture);
+            SideIssueBadge.Visibility = summary.Faults > 0 ? Visibility.Visible : Visibility.Collapsed;
             IssueCount.Text = L.T("View.IssueCount", summary.Faults);
             if (revision != viewRevision)
                 return;

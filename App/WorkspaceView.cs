@@ -7,13 +7,11 @@ namespace DiskHashWatch;
 
 public partial class MainWindow
 {
-    readonly Dictionary<int, TreeViewItem> pageNodes = new();
-    readonly Dictionary<string, TreeViewItem> driveNodes = new(StringComparer.OrdinalIgnoreCase);
+    readonly Dictionary<string, Button> driveButtons = new(StringComparer.OrdinalIgnoreCase);
     List<LocalVolume> volumes = [];
     string? volumeError;
     bool inventoryLoaded;
-    bool syncingTree,
-        loadingVolumes;
+    bool loadingVolumes;
 
     async Task RefreshVolumes()
     {
@@ -60,147 +58,143 @@ public partial class MainWindow
             VolumeEmpty.Text = L.T("View.NoVolumes");
     }
 
-    TreeViewItem Node(string icon, string text, object tag, bool expanded = false)
-    {
-        var line = new StackPanel { Orientation = Orientation.Horizontal };
-        line.Children.Add(
-            new Image
-            {
-                Source = (ImageSource)FindResource("Icon" + icon),
-                Width = 16,
-                Height = 16,
-                Margin = new Thickness(0, 0, 5, 0),
-            }
-        );
-        line.Children.Add(
-            new TextBlock { Text = text, VerticalAlignment = VerticalAlignment.Center }
-        );
-        var item = new TreeViewItem
-        {
-            Header = line,
-            Tag = tag,
-            IsExpanded = expanded,
-            ToolTip = text,
-        };
-        System.Windows.Automation.AutomationProperties.SetName(item, text);
-        return item;
-    }
-
     void BuildTree()
     {
-        syncingTree = true;
-        try
+        SidebarDisksLabel.Text = L.T("View.Machine");
+        SidebarVolumesPanel.Children.Clear();
+        driveButtons.Clear();
+
+        var symbolFont = (FontFamily)FindResource("SymbolFont");
+        var navStyle = (Style)FindResource("SidebarNavButton");
+
+        foreach (var v in volumes)
         {
-            var oldRoots = ResourceTree.Items.OfType<TreeViewItem>().ToList();
-            var priorMachine = oldRoots.FirstOrDefault(n => Equals(n.Tag, "machine"));
-            var priorDatabase = oldRoots.FirstOrDefault(n => Equals(n.Tag, "database"));
-            var collapsedDisks = priorMachine
-                ?.Items.OfType<TreeViewItem>()
-                .Where(n => !n.IsExpanded && n.Tag is LocalVolume)
-                .Select(n => ((LocalVolume)n.Tag).DiskNumber)
-                .ToHashSet();
-            ResourceTree.Items.Clear();
-            pageNodes.Clear();
-            driveNodes.Clear();
-            var local = Node(
-                "PC",
-                L.T("View.Machine"),
-                "machine",
-                priorMachine?.IsExpanded ?? true
-            );
-            ResourceTree.Items.Add(local);
-            foreach (
-                var g in volumes.GroupBy(v => v.DiskNumber).OrderBy(g => g.Key ?? int.MaxValue)
-            )
+            bool monitored = settings.Enabled
+                && !string.IsNullOrEmpty(v.GuidPath)
+                && settings.Volume.Equals(v.GuidPath, StringComparison.OrdinalIgnoreCase);
+
+            var row = new DockPanel { LastChildFill = true };
+
+            // Right metadata: green dot (when monitored) + filesystem format + capacity usage %
+            var meta = new StackPanel
             {
-                var drive = g.First();
-                var physical = Node(
-                    "Disk",
-                    g.Key.HasValue
-                        ? $"{drive.Disk}   {CoreText.Display(drive.Bus)}".TrimEnd()
-                        : L.T("View.OtherDevices"),
-                    drive,
-                    collapsedDisks?.Contains(g.Key) != true
-                );
-                physical.ToolTip = drive.DeviceDescription;
-                local.Items.Add(physical);
-                foreach (var v in g)
-                {
-                    var n = Node(
-                        "Drive",
-                        v.Letter
-                            + "  "
-                            + (string.IsNullOrEmpty(v.Label) ? L.T("View.LocalVolume") : v.Label),
-                        v
-                    );
-                    n.ToolTip = $"{v.Letter}   {v.Format}   {v.TotalText}";
-                    driveNodes[v.Root] = n;
-                    physical.Items.Add(n);
-                }
-            }
-            var db = Node("Db", L.T("UI.Database"), "database", priorDatabase?.IsExpanded ?? true);
-            ResourceTree.Items.Add(db);
-            foreach (
-                var (index, icon, text) in new[]
-                {
-                    (0, "List", L.T("UI.Files")),
-                    (1, "Alert", L.T("UI.Issues")),
-                    (2, "Clock", L.T("UI.History")),
-                }
-            )
+                Orientation = Orientation.Horizontal,
+                VerticalAlignment = VerticalAlignment.Center,
+                Margin = new Thickness(6, 0, 0, 0),
+            };
+            if (monitored)
             {
-                var n = Node(icon, text, index);
-                db.Items.Add(n);
-                pageNodes[index] = n;
+                var dot = new System.Windows.Shapes.Ellipse
+                {
+                    Width = 7,
+                    Height = 7,
+                    Margin = new Thickness(0, 0, 6, 0),
+                    VerticalAlignment = VerticalAlignment.Center,
+                    ToolTip = settings.Root,
+                };
+                dot.SetResourceReference(System.Windows.Shapes.Shape.FillProperty, "SystemFillColorSuccessBrush");
+                meta.Children.Add(dot);
             }
-            var options = Node("Settings", L.T("UI.Settings"), 3);
-            pageNodes[3] = options;
-            ResourceTree.Items.Add(options);
+            if (!string.IsNullOrEmpty(v.Format) && v.Format != "—")
+            {
+                var fs = new TextBlock
+                {
+                    Text = v.Format,
+                    FontSize = 10.5,
+                    Margin = new Thickness(0, 0, 5, 0),
+                    VerticalAlignment = VerticalAlignment.Center,
+                };
+                fs.SetResourceReference(TextBlock.ForegroundProperty, "TextFillColorTertiaryBrush");
+                meta.Children.Add(fs);
+            }
+            if (v.Total > 0)
+            {
+                var pct = new TextBlock
+                {
+                    Text = v.Ratio,
+                    FontSize = 11,
+                    MinWidth = 30,
+                    TextAlignment = TextAlignment.Right,
+                    VerticalAlignment = VerticalAlignment.Center,
+                };
+                pct.SetResourceReference(TextBlock.ForegroundProperty, "TextFillColorSecondaryBrush");
+                meta.Children.Add(pct);
+            }
+            DockPanel.SetDock(meta, Dock.Right);
+            row.Children.Add(meta);
+
+            // Left: drive glyph + drive letter & label
+            var icon = new TextBlock
+            {
+                Text = "\uEDA2",
+                FontFamily = symbolFont,
+                FontSize = 13,
+                Width = 16,
+                TextAlignment = TextAlignment.Center,
+                VerticalAlignment = VerticalAlignment.Center,
+                Margin = new Thickness(0, 0, 7, 0),
+            };
+            icon.SetResourceReference(TextBlock.ForegroundProperty, "TextFillColorSecondaryBrush");
+            DockPanel.SetDock(icon, Dock.Left);
+            row.Children.Add(icon);
+
+            string title = v.Letter + "  " + (string.IsNullOrEmpty(v.Label) ? L.T("View.LocalVolume") : v.Label);
+            row.Children.Add(new TextBlock
+            {
+                Text = title,
+                VerticalAlignment = VerticalAlignment.Center,
+                TextTrimming = TextTrimming.CharacterEllipsis,
+            });
+
+            var button = new Button
+            {
+                Style = navStyle,
+                Content = row,
+                ToolTip = string.Join("  ·  ", new[]
+                {
+                    v.Letter + (string.IsNullOrEmpty(v.Label) ? "" : " " + v.Label),
+                    v.Format,
+                    v.Total > 0 ? $"{v.Ratio} ({v.FreeText} / {v.TotalText})" : "",
+                    v.DeviceDescription,
+                    monitored ? settings.Root : ""
+                }.Where(s => s.Length > 0)),
+            };
+            System.Windows.Automation.AutomationProperties.SetName(button, title);
+            var captured = v;
+            button.Click += (_, _) =>
+            {
+                VolumeTable.SelectedItem = captured;
+                Tab(4);
+                VolumeTable.ScrollIntoView(captured);
+            };
+            driveButtons[v.Root] = button;
+            SidebarVolumesPanel.Children.Add(button);
         }
-        finally
-        {
-            syncingTree = false;
-        }
+
         SelectTreePage();
     }
 
-    void SelectTreePage()
+    void SideNavClick(object sender, RoutedEventArgs e)
     {
-        if (syncingTree)
-            return;
-        TreeViewItem? target =
-            page == 4 && VolumeTable.SelectedItem is LocalVolume v
-                ? driveNodes.GetValueOrDefault(v.Root)
-                : pageNodes.GetValueOrDefault(page);
-        if (target == null || target.IsSelected)
-            return;
-        syncingTree = true;
-        try
-        {
-            target.IsSelected = true;
-        }
-        finally
-        {
-            syncingTree = false;
-        }
+        if (sender == SideNav0) Tab(0);
+        else if (sender == SideNav1) Tab(1);
+        else if (sender == SideNav2) Tab(2);
+        else if (sender == SideNav3) Tab(3);
     }
 
-    void TreeSelection(object sender, RoutedPropertyChangedEventArgs<object> e)
+    void SideAllVolumesClick(object sender, RoutedEventArgs e) => Tab(4);
+
+    void SelectTreePage()
     {
-        if (!ready || syncingTree || e.NewValue is not TreeViewItem n)
-            return;
-        if (n.Tag is LocalVolume v)
-        {
-            VolumeTable.SelectedItem = v;
-            Tab(4);
-            VolumeTable.ScrollIntoView(v);
-        }
-        else if (n.Tag is int p)
-            Tab(p);
-        else if (n.Tag as string == "database")
-            Tab(0);
-        else
-            Tab(4);
+        SideNav0.Tag = page == 0 ? "Active" : null;
+        SideNav1.Tag = page == 1 ? "Active" : null;
+        SideNav2.Tag = page == 2 ? "Active" : null;
+        SideNav3.Tag = page == 3 ? "Active" : null;
+        string? selectedRoot = page == 4 && VolumeTable.SelectedItem is LocalVolume v ? v.Root : null;
+        foreach (var pair in driveButtons)
+            pair.Value.Tag = selectedRoot != null
+                && pair.Key.Equals(selectedRoot, StringComparison.OrdinalIgnoreCase)
+                ? "Active" : null;
     }
 
     void VolumeSelected(object sender, SelectionChangedEventArgs e)
@@ -216,7 +210,7 @@ public partial class MainWindow
     {
         var v = VolumeTable.SelectedItem as LocalVolume;
         MonitorVolumeAction.IsEnabled = v?.CanMonitor == true;
-        VolumeHeading.Text = L.T("UI.VolumeProperties") + (v == null ? "" : "    " + v.Letter);
+        VolumeHeading.Text = L.T("UI.VolumeProperties") + (v == null ? "" : "  ·  " + v.Letter);
         TextValue(
             VolLabel,
             v == null
@@ -242,22 +236,9 @@ public partial class MainWindow
 
     void SetContext()
     {
-        ContextName.Text = page switch
-        {
-            4 => L.T("UI.LocalVolumes"),
-            3 => L.T("UI.Settings"),
-            _ => L.T("UI.Database")
-                + (
-                    settings.Enabled
-                        ? "    /    " + settings.Root
-                        : "    /    " + L.T("View.Disconnected")
-                ),
-        };
-        ContextIcon.Source = (ImageSource)FindResource(
-            page == 4 ? "IconPC"
-            : page == 3 ? "IconSettings"
-            : "IconDb"
-        );
+        string scope = settings.Enabled ? settings.Root : L.T("View.Disconnected");
+        SidebarDbLabel.Text = L.T("UI.Database") + " · " + scope;
+        SidebarDbLabel.ToolTip = scope;
     }
 
     void UseVolume(object sender, RoutedEventArgs e)

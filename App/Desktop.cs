@@ -213,6 +213,7 @@ public sealed class Desktop : Application
 
     void Open(bool hidden, bool startMonitoring)
     {
+        Theme.Initialize(Settings.Home);
         L.Initialize(Settings.Home);
         if (startMonitoring) RefreshInstalledStartupTarget();
         window = OpenSavedWindow(Settings.Home, startMonitoring);
