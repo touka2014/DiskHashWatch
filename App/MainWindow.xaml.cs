@@ -42,6 +42,16 @@ public partial class MainWindow : Window
     Summary? summary;
     public event Action<string>? Alert;
     public bool EnabledMonitor => engine != null;
+    internal bool IsPaused => engine?.Paused == true;
+    internal string? MonitoredRoot => engine != null ? settings.Root : null;
+    internal string TrayStatusText =>
+        engine == null ? L.T("UI.MonitorOff")
+        : engine.Paused ? L.T("View.Paused")
+        : CoreText.Display(engine.Activity.Stage);
+    internal bool TrayStatusHealthy =>
+        engine != null && !engine.Paused && engine.Activity.Stage != "等待恢复";
+    internal bool TrayStatusWarning =>
+        engine != null && (engine.Paused || engine.Activity.Stage == "等待恢复");
     internal void StartPreparedMonitoring() => engine?.Start();
 
     internal void ListenForVolumeChanges()
@@ -417,6 +427,8 @@ public partial class MainWindow : Window
             SideIssueCount.Text = summary.Faults.ToString("N0", UiCulture);
             SideIssueBadge.Visibility = summary.Faults > 0 ? Visibility.Visible : Visibility.Collapsed;
             IssueCount.Text = L.T("View.IssueCount", summary.Faults);
+            if (page == 4 && volumeDetailMode && VolumeTable.SelectedItem is LocalVolume selectedVol)
+                UpdateVolumeMonitorCard(selectedVol, IsVolumeMonitored(selectedVol));
             if (revision != viewRevision)
                 return;
             if (result.Item2 is { } findings)

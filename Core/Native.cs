@@ -153,7 +153,7 @@ public static class Native
         return h;
     }
 
-    public static (string Model, string Bus) StorageDescription(int disk)
+    public static (string Model, string Bus, string Media) StorageDescription(int disk)
     {
         // STORAGE_PROPERTY_QUERY requesting StorageDeviceProperty / PropertyStandardQuery.
         const uint queryProperty = 0x002D1400;
@@ -180,15 +180,15 @@ public static class Native
 
         var header = new byte[8];
         if (ReadDescriptor(header) < header.Length)
-            return ("", "");
+            return ("", "", "");
         uint size = BitConverter.ToUInt32(header, 4);
         if (size < 32 || size > 1024 * 1024)
-            return ("", "");
+            return ("", "", "");
 
         var data = new byte[size];
         int length = Math.Min(ReadDescriptor(data), data.Length);
         if (length < 32)
-            return ("", "");
+            return ("", "", "");
 
         // Offsets in STORAGE_DEVICE_DESCRIPTOR refer to NUL-terminated ASCII strings.
         string Field(int offsetPosition)
@@ -213,7 +213,8 @@ public static class Native
             && !model.StartsWith(vendor, StringComparison.OrdinalIgnoreCase)
         )
             model = vendor + " " + model;
-        string bus = BitConverter.ToUInt32(data, 28) switch
+        uint busType = BitConverter.ToUInt32(data, 28);
+        string bus = busType switch
         {
             1 => "SCSI",
             2 => "ATAPI",
@@ -237,7 +238,57 @@ public static class Native
             20 => "NVMe-oF",
             _ => "",
         };
-        return (model, bus);
+
+        string media = QueryStorageMedia(handle, busType);
+        return (model, bus, media);
+    }
+
+    static string QueryStorageMedia(SafeFileHandle handle, uint busType)
+    {
+        if (busType is 17 or 18 or 19 or 20)
+            return "SSD";
+
+        const uint queryProperty = 0x002D1400;
+        var descriptor = new byte[12];
+
+        // StorageDeviceSeekPenaltyProperty (PropertyId = 7, QueryType = 0)
+        var seekQuery = new byte[12];
+        BitConverter.TryWriteBytes(seekQuery.AsSpan(0, 4), 7u);
+        if (
+            QueryDeviceProperty(
+                handle,
+                queryProperty,
+                seekQuery,
+                seekQuery.Length,
+                descriptor,
+                descriptor.Length,
+                out int seekBytes,
+                IntPtr.Zero
+            )
+            && seekBytes >= 9
+        )
+            return descriptor[8] == 0 ? "SSD" : "HDD";
+
+        // Fallback for bridges that omit seek penalty: StorageDeviceTrimProperty (PropertyId = 8)
+        var trimQuery = new byte[12];
+        BitConverter.TryWriteBytes(trimQuery.AsSpan(0, 4), 8u);
+        if (
+            QueryDeviceProperty(
+                handle,
+                queryProperty,
+                trimQuery,
+                trimQuery.Length,
+                descriptor,
+                descriptor.Length,
+                out int trimBytes,
+                IntPtr.Zero
+            )
+            && trimBytes >= 9
+            && descriptor[8] != 0
+        )
+            return "SSD";
+
+        return busType == 7 ? "USB" : "";
     }
 
     public static (long Idle, long Time, uint Queue) Counter(SafeFileHandle h)

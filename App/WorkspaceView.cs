@@ -1,6 +1,8 @@
+using System.Diagnostics;
 using System.IO;
 using System.Windows;
 using System.Windows.Controls;
+using System.Windows.Input;
 using System.Windows.Media;
 
 namespace DiskHashWatch;
@@ -12,6 +14,7 @@ public partial class MainWindow
     string? volumeError;
     bool inventoryLoaded;
     bool loadingVolumes;
+    bool volumeDetailMode;
 
     async Task RefreshVolumes()
     {
@@ -58,6 +61,14 @@ public partial class MainWindow
             VolumeEmpty.Text = L.T("View.NoVolumes");
     }
 
+    void SetVolumeMode(bool detail)
+    {
+        volumeDetailMode = detail;
+        VolumeOverviewPanel.Visibility = detail ? Visibility.Collapsed : Visibility.Visible;
+        VolumeDetailPanel.Visibility = detail ? Visibility.Visible : Visibility.Collapsed;
+        SelectTreePage();
+    }
+
     void BuildTree()
     {
         SidebarDisksLabel.Text = L.T("View.Machine");
@@ -69,9 +80,7 @@ public partial class MainWindow
 
         foreach (var v in volumes)
         {
-            bool monitored = settings.Enabled
-                && !string.IsNullOrEmpty(v.GuidPath)
-                && settings.Volume.Equals(v.GuidPath, StringComparison.OrdinalIgnoreCase);
+            bool monitored = IsVolumeMonitored(v);
 
             var row = new DockPanel { LastChildFill = true };
 
@@ -123,10 +132,10 @@ public partial class MainWindow
             DockPanel.SetDock(meta, Dock.Right);
             row.Children.Add(meta);
 
-            // Left: drive glyph + drive letter & label
+            // Left: distinct SSD / HDD / USB glyph + drive letter & label
             var icon = new TextBlock
             {
-                Text = "\uEDA2",
+                Text = v.DriveGlyph,
                 FontFamily = symbolFont,
                 FontSize = 13,
                 Width = 16,
@@ -134,7 +143,10 @@ public partial class MainWindow
                 VerticalAlignment = VerticalAlignment.Center,
                 Margin = new Thickness(0, 0, 7, 0),
             };
-            icon.SetResourceReference(TextBlock.ForegroundProperty, "TextFillColorSecondaryBrush");
+            icon.SetResourceReference(
+                TextBlock.ForegroundProperty,
+                v.IsSsd ? "AccentTextFillColorPrimaryBrush" : "TextFillColorSecondaryBrush"
+            );
             DockPanel.SetDock(icon, Dock.Left);
             row.Children.Add(icon);
 
@@ -153,9 +165,10 @@ public partial class MainWindow
                 ToolTip = string.Join("  ·  ", new[]
                 {
                     v.Letter + (string.IsNullOrEmpty(v.Label) ? "" : " " + v.Label),
+                    v.MediaAndBus,
                     v.Format,
                     v.Total > 0 ? $"{v.Ratio} ({v.FreeText} / {v.TotalText})" : "",
-                    v.DeviceDescription,
+                    v.Model,
                     monitored ? settings.Root : ""
                 }.Where(s => s.Length > 0)),
             };
@@ -164,14 +177,38 @@ public partial class MainWindow
             button.Click += (_, _) =>
             {
                 VolumeTable.SelectedItem = captured;
+                SetVolumeMode(detail: true);
                 Tab(4);
-                VolumeTable.ScrollIntoView(captured);
+                UpdateVolume();
             };
             driveButtons[v.Root] = button;
             SidebarVolumesPanel.Children.Add(button);
         }
 
+        UpdateVolumesSummary();
         SelectTreePage();
+    }
+
+    bool IsVolumeMonitored(LocalVolume? v) =>
+        v != null
+        && settings.Enabled
+        && !string.IsNullOrEmpty(v.GuidPath)
+        && settings.Volume.Equals(v.GuidPath, StringComparison.OrdinalIgnoreCase);
+
+    void UpdateVolumesSummary()
+    {
+        VolumesHintText.Text = L.T("View.VolumesHint");
+        if (volumes.Count == 0)
+        {
+            VolumesSummaryText.Text = "";
+            return;
+        }
+        int ssd = volumes.Count(v => v.IsSsd);
+        int hdd = volumes.Count(v => v.IsHdd);
+        var parts = new List<string> { L.T("View.VolumesCount", volumes.Count) };
+        if (ssd > 0) parts.Add($"{ssd} SSD");
+        if (hdd > 0) parts.Add($"{hdd} HDD");
+        VolumesSummaryText.Text = string.Join("  ·  ", parts);
     }
 
     void SideNavClick(object sender, RoutedEventArgs e)
@@ -182,7 +219,41 @@ public partial class MainWindow
         else if (sender == SideNav3) Tab(3);
     }
 
-    void SideAllVolumesClick(object sender, RoutedEventArgs e) => Tab(4);
+    void SideAllVolumesClick(object sender, RoutedEventArgs e)
+    {
+        SetVolumeMode(detail: false);
+        Tab(4);
+    }
+
+    void VolumeTableDoubleClick(object sender, MouseButtonEventArgs e)
+    {
+        if (VolumeTable.SelectedItem is LocalVolume)
+        {
+            SetVolumeMode(detail: true);
+            UpdateVolume();
+        }
+    }
+
+    void DetailViewFilesClick(object sender, RoutedEventArgs e) => Tab(0);
+
+    void DetailViewIssuesClick(object sender, RoutedEventArgs e) => Tab(1);
+
+    void DetailOpenSettingsClick(object sender, RoutedEventArgs e) => Tab(3);
+
+    void OpenVolumeInExplorerClick(object sender, RoutedEventArgs e)
+    {
+        if (VolumeTable.SelectedItem is not LocalVolume v)
+            return;
+        string target = IsVolumeMonitored(v) && Directory.Exists(settings.Root) ? settings.Root : v.Root;
+        try
+        {
+            Process.Start(new ProcessStartInfo(target) { UseShellExecute = true });
+        }
+        catch (Exception ex)
+        {
+            Error(ex.Message);
+        }
+    }
 
     void SelectTreePage()
     {
@@ -190,7 +261,8 @@ public partial class MainWindow
         SideNav1.Tag = page == 1 ? "Active" : null;
         SideNav2.Tag = page == 2 ? "Active" : null;
         SideNav3.Tag = page == 3 ? "Active" : null;
-        string? selectedRoot = page == 4 && VolumeTable.SelectedItem is LocalVolume v ? v.Root : null;
+        SideAllVolumes.FontWeight = page == 4 && !volumeDetailMode ? FontWeights.SemiBold : FontWeights.Normal;
+        string? selectedRoot = page == 4 && volumeDetailMode && VolumeTable.SelectedItem is LocalVolume v ? v.Root : null;
         foreach (var pair in driveButtons)
             pair.Value.Tag = selectedRoot != null
                 && pair.Key.Equals(selectedRoot, StringComparison.OrdinalIgnoreCase)
@@ -208,30 +280,122 @@ public partial class MainWindow
 
     void UpdateVolume()
     {
+        UpdateVolumesSummary();
         var v = VolumeTable.SelectedItem as LocalVolume;
-        MonitorVolumeAction.IsEnabled = v?.CanMonitor == true;
+        bool active = IsVolumeMonitored(v);
+        bool canMonitor = v?.CanMonitor == true;
+
+        MonitorVolumeAction.IsEnabled = canMonitor;
+        DetailMonitorAction.IsEnabled = canMonitor;
+        VolCardMonitorAction.IsEnabled = canMonitor;
+        DetailMonitorAction.Visibility = active ? Visibility.Collapsed : Visibility.Visible;
+        DetailViewFilesAction.Visibility = active ? Visibility.Visible : Visibility.Collapsed;
+        OpenVolumeExplorerAction.IsEnabled = v != null && v.Error == null;
+
+        string label = v == null ? "—" : (v.Label.Length > 0 ? v.Label : L.T("View.LocalVolume"));
+        VolumeDetailTitle.Text = v == null ? L.T("UI.LocalVolumes") : $"{v.Letter}  {label}";
         VolumeHeading.Text = L.T("UI.VolumeProperties") + (v == null ? "" : "  ·  " + v.Letter);
-        TextValue(
-            VolLabel,
-            v == null
-                ? null
-                : $"{v.Letter}   {(v.Label.Length > 0 ? v.Label : L.T("View.LocalVolume"))}   ·   {v.Format}"
+
+        VolHeroIcon.Text = v?.DriveGlyph ?? "\uEDA2";
+        VolHeroIcon.SetResourceReference(
+            TextBlock.ForegroundProperty,
+            v?.IsSsd == true ? "AccentTextFillColorPrimaryBrush" : "TextFillColorPrimaryBrush"
         );
-        TextValue(VolDisk, v?.DeviceDescription);
         MapLetter.Text = v?.Letter ?? "—";
+        VolHeroLabel.Text = v == null ? "" : label;
+        VolHeroModel.Text = v?.DeviceDescription ?? "";
+        VolHeroModel.Visibility = string.IsNullOrEmpty(VolHeroModel.Text) ? Visibility.Collapsed : Visibility.Visible;
+
+        if (v != null && v.MediaKind.Length > 0)
+        {
+            VolMediaBadgeText.Text = v.MediaKind;
+            VolMediaBadge.SetResourceReference(
+                Border.BackgroundProperty,
+                v.IsSsd ? "SystemFillColorAttentionBackgroundBrush"
+                : v.IsHdd ? "SystemFillColorCautionBackgroundBrush"
+                : "SystemFillColorNeutralBackgroundBrush"
+            );
+            VolMediaBadgeText.SetResourceReference(
+                TextBlock.ForegroundProperty,
+                v.IsSsd ? "AccentTextFillColorPrimaryBrush"
+                : v.IsHdd ? "SystemFillColorCautionBrush"
+                : "TextFillColorSecondaryBrush"
+            );
+            VolMediaBadge.Visibility = Visibility.Visible;
+        }
+        else
+        {
+            VolMediaBadge.Visibility = Visibility.Collapsed;
+        }
+
+        string busDisplay = v == null ? "" : CoreText.Display(v.Bus);
+        VolBusBadgeText.Text = busDisplay;
+        VolBusBadge.Visibility = busDisplay.Length > 0 && !busDisplay.Equals(v?.MediaKind, StringComparison.OrdinalIgnoreCase)
+            ? Visibility.Visible : Visibility.Collapsed;
+
+        VolFsBadgeText.Text = v?.Format ?? "";
+        VolFsBadge.Visibility = v != null && v.Format.Length > 0 && v.Format != "—" ? Visibility.Visible : Visibility.Collapsed;
+
+        VolActiveBadgeText.Text = L.T("View.MonitoringActive");
+        VolActiveBadge.Visibility = active ? Visibility.Visible : Visibility.Collapsed;
+
         MapLegend.Text =
             v == null ? "—"
             : v.Error != null ? CoreText.Display(v.Error)
             : L.T("View.Usage", Paths.Size(v.Total - v.Free), v.FreeText, v.TotalText);
+        MapRatioText.Text = v?.Ratio ?? "";
         MapFill.Value = v?.UsedPercent ?? 0;
+
+        TextValue(VolDisk, v?.DeviceDescription);
+        TextValue(VolMediaDetail, v?.MediaAndBus);
+        TextValue(VolLabel, v == null ? null : $"{v.Letter}   {label}   ·   {v.Format}");
+        TextValue(
+            VolTracking,
+            v == null ? null
+            : !v.CanMonitor ? L.T("View.TrackingUnsupported")
+            : v.Format.Equals("NTFS", StringComparison.OrdinalIgnoreCase) || v.Format.Equals("ReFS", StringComparison.OrdinalIgnoreCase)
+                ? L.T("View.TrackingNtfs")
+                : L.T("View.TrackingPortable")
+        );
         TextValue(VolId, v?.GuidPath);
-        var active =
-            v != null
-            && settings.Enabled
-            && settings.Volume.Equals(v.GuidPath, StringComparison.OrdinalIgnoreCase);
         TextValue(VolScope, active ? settings.Root : L.T("View.NoFolder"));
+
+        UpdateVolumeMonitorCard(v, active);
+
         if (page == 4)
             SetContext();
+    }
+
+    void UpdateVolumeMonitorCard(LocalVolume? v, bool active)
+    {
+        if (active && engine != null)
+        {
+            VolMonitorActivePanel.Visibility = Visibility.Visible;
+            VolMonitorInactivePanel.Visibility = Visibility.Collapsed;
+            VolMonitorStage.Text = TrayStatusText;
+            VolMonitorDot.SetResourceReference(
+                System.Windows.Shapes.Shape.FillProperty,
+                TrayStatusHealthy ? "SystemFillColorSuccessBrush"
+                : TrayStatusWarning ? "SystemFillColorCautionBrush"
+                : "TextFillColorTertiaryBrush"
+            );
+            VolMonitorSummary.Text = summary == null
+                ? L.T("View.Waiting")
+                : L.T("View.VolumeIndexedSummary", summary.Files, Paths.Size(summary.Bytes), summary.Faults);
+            VolMonitorSchedule.Text = ScheduleLabel.Text;
+            VolMonitorIssuesBtn.Visibility = summary?.Faults > 0 ? Visibility.Visible : Visibility.Collapsed;
+        }
+        else
+        {
+            VolMonitorActivePanel.Visibility = Visibility.Collapsed;
+            VolMonitorInactivePanel.Visibility = Visibility.Visible;
+            VolMonitorInactiveText.Text = L.T("View.MonitoringInactive");
+            VolMonitorGuidance.Text = v == null ? ""
+                : !v.CanMonitor ? L.T("View.TrackingUnsupported")
+                : v.IsHdd ? L.T("View.HddGuidance")
+                : L.T("View.SsdGuidance");
+            VolCardMonitorAction.Visibility = v?.CanMonitor == true ? Visibility.Visible : Visibility.Collapsed;
+        }
     }
 
     void SetContext()
@@ -247,13 +411,10 @@ public partial class MainWindow
             return;
         Tab(3);
         RootBox.Text =
-            (
-                settings.Enabled
-                && settings.Volume.Equals(v.GuidPath, StringComparison.OrdinalIgnoreCase)
-            )
+            settings.Volume.Equals(v.GuidPath, StringComparison.OrdinalIgnoreCase)
                 ? settings.Root
                 : v.Root;
         RootBox.Focus();
-        RootBox.SelectAll();
+        RootBox.CaretIndex = RootBox.Text.Length;
     }
 }

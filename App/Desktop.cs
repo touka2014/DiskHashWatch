@@ -16,6 +16,7 @@ public sealed class Desktop : Application
     EventWaitHandle? activate;
     RegisteredWaitHandle? wait;
     MainWindow? window;
+    TrayMenuWindow? trayMenu;
 
     static EventWaitHandle UpdateEvent(string kind, EventResetMode reset, SecurityIdentifier owner)
     {
@@ -226,21 +227,15 @@ public sealed class Desktop : Application
             Forms.SystemInformation.SmallIconSize
         );
         tray.Icon = (System.Drawing.Icon)original.Clone();
-        var menu = new Forms.ContextMenuStrip();
-        var open = menu.Items.Add("", null, (_, _) => ShowWindow());
-        var pause = menu.Items.Add("", null, (_, _) => window.TogglePause());
-        var exit = menu.Items.Add("", null, async (_, _) => await ExitApp());
-        void TranslateTray()
-        {
-            tray.Text = L.T("Tray.Title");
-            open.Text = L.T("Tray.Open");
-            pause.Text = L.T("Tray.Pause");
-            exit.Text = L.T("Tray.Exit");
-        }
+        void TranslateTray() => tray.Text = L.T("Tray.Title");
         TranslateTray();
         L.Changed += TranslateTray;
         Exit += (_, _) => L.Changed -= TranslateTray;
-        tray.ContextMenuStrip = menu;
+        tray.MouseUp += (_, e) =>
+        {
+            if (e.Button == Forms.MouseButtons.Right)
+                ShowTrayMenu();
+        };
         tray.Visible = true;
         tray.DoubleClick += (_, _) => ShowWindow();
         window.Alert += (s) =>
@@ -287,8 +282,24 @@ public sealed class Desktop : Application
         return new MainWindow(settings, stateHome, startMonitoring: startMonitoring);
     }
 
+    void ShowTrayMenu()
+    {
+        if (window == null || exiting)
+            return;
+        trayMenu?.Dismiss();
+        var menu = new TrayMenuWindow(window, ShowWindow, () => window.TogglePause(), ExitApp);
+        menu.Closed += (_, _) =>
+        {
+            if (trayMenu == menu)
+                trayMenu = null;
+        };
+        trayMenu = menu;
+        menu.ShowAtCursor();
+    }
+
     void ShowWindow()
     {
+        trayMenu?.Dismiss();
         if (window == null)
             return;
         window.Show();
@@ -302,6 +313,7 @@ public sealed class Desktop : Application
         if (exiting)
             return;
         exiting = true;
+        trayMenu?.Dismiss();
         try
         {
             if (window != null)

@@ -57,6 +57,13 @@ internal static class StaticUiStrings
         add("UI.LabelAndFileSystem", "卷标 / 文件系统", "Label / file system", "ラベル / ファイルシステム");
         add("UI.VolumeId", "卷标识", "Volume ID", "ボリューム ID");
         add("UI.MonitoredFolder", "监控目录", "Monitored folder", "監視フォルダー");
+        add("UI.Media", "介质", "Media", "メディア");
+        add("UI.MediaAndBus", "介质 / 接口", "Media / bus", "メディア / 接続");
+        add("UI.ChangeTracking", "变更追踪", "Change tracking", "変更検知");
+        add("UI.OpenInExplorer", "在资源管理器中打开", "Open in Explorer", "エクスプローラーで開く");
+        add("UI.ViewIndexedFiles", "查看已建档文件", "View indexed files", "登録済みファイルを表示");
+        add("UI.MonitoringStatus", "完整性监控状态", "Integrity monitoring", "整合性監視の状態");
+        add("UI.BackToAllVolumes", "全部磁盘卷", "All volumes", "すべてのボリューム");
         add("UI.Find", "查找", "Find", "検索");
         add("UI.SearchHint", "按相对路径或文件名查找（Ctrl+F）", "Find by relative path or file name (Ctrl+F)", "相対パスまたはファイル名で検索（Ctrl+F）");
         add("UI.FindRecords", "查找文件记录", "Search file records", "ファイル記録を検索");

@@ -398,6 +398,25 @@
     </DataTemplate.Triggers>
   </DataTemplate>
 
+  <!-- Storage Media Pill (SSD / HDD / USB) for VolumeTable rows -->
+  <DataTemplate x:Key="MediaPillTemplate">
+    <Border x:Name="Pill" CornerRadius="4" Padding="6,1" HorizontalAlignment="Left" VerticalAlignment="Center"
+            Background="{DynamicResource SystemFillColorNeutralBackgroundBrush}">
+      <TextBlock x:Name="PillText" Text="{Binding MediaBadge}" FontSize="11.5" FontWeight="SemiBold"
+                 Foreground="{DynamicResource TextFillColorSecondaryBrush}"/>
+    </Border>
+    <DataTemplate.Triggers>
+      <DataTrigger Binding="{Binding MediaKind}" Value="SSD">
+        <Setter TargetName="Pill" Property="Background" Value="{DynamicResource SystemFillColorAttentionBackgroundBrush}"/>
+        <Setter TargetName="PillText" Property="Foreground" Value="{DynamicResource AccentTextFillColorPrimaryBrush}"/>
+      </DataTrigger>
+      <DataTrigger Binding="{Binding MediaKind}" Value="HDD">
+        <Setter TargetName="Pill" Property="Background" Value="{DynamicResource SystemFillColorCautionBackgroundBrush}"/>
+        <Setter TargetName="PillText" Property="Foreground" Value="{DynamicResource SystemFillColorCautionBrush}"/>
+      </DataTrigger>
+    </DataTemplate.Triggers>
+  </DataTemplate>
+
   <Style x:Key="SlimSplitter" TargetType="GridSplitter">
     <Setter Property="Background" Value="Transparent"/>
     <Setter Property="HorizontalAlignment" Value="Stretch"/>

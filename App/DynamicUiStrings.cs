@@ -283,5 +283,15 @@ internal static class DynamicUiStrings
         );
         add("View.Disconnected", "未连接", "Disconnected", "未接続");
         add("View.Copied", "已复制", "Copied", "コピー済み");
+        add("View.VolumesCount", "共 {0} 卷", "{0} volumes", "{0} ボリューム");
+        add("View.VolumesHint", "双击任意行或点击左侧盘符可查看单盘详细信息", "Double-click a volume or select a drive on the left for details", "行をダブルクリックするか左側のドライブを選択すると詳細を表示します");
+        add("View.MonitoringActive", "正在监控", "Monitoring", "監視中");
+        add("View.MonitoringInactive", "此卷尚未启用完整性监控", "Integrity monitoring is not active on this volume.", "このボリュームでは整合性監視が有効になっていません。");
+        add("View.HddGuidance", "机械硬盘非常适合长期归档守护：启用后按空闲门控顺序无缓存读取，物理盘忙时自动让行。", "Ideal for long-term archival protection: sequential unbuffered reads yield automatically when the disk is busy.", "長期アーカイブの保護に適しています。空き時間にシーケンシャル非キャッシュ読み取りを行い、高負荷時は自動待機します。");
+        add("View.SsdGuidance", "支持对此卷上的重要归档目录建立不可自动覆盖的 SHA-256 基准，按空闲条件在后台持续守护。", "Protect important archive folders on this volume with immutable SHA-256 baselines and background idle checks.", "重要なアーカイブフォルダーに自動上書きされない SHA-256 基準を作成し、バックグラウンドで継続検証します。");
+        add("View.TrackingNtfs", "实时目录通知 · 支持 USN 变更日志与文件 ID 移动跟踪", "Live directory notifications · USN change journal & file-ID move tracking", "リアルタイム通知 · USN 変更ジャーナルとファイル ID 移動追跡に対応");
+        add("View.TrackingPortable", "实时目录通知 · 定期目录元数据盘点", "Live directory notifications · periodic metadata scans", "リアルタイム通知 · 定期メタデータ走査");
+        add("View.TrackingUnsupported", "当前文件系统不支持监控（仅支持 NTFS、ReFS、exFAT、FAT32）", "Unsupported filesystem (requires NTFS, ReFS, exFAT, or FAT32)", "未対応のファイルシステムです（NTFS、ReFS、exFAT、FAT32 のみ対応）");
+        add("View.VolumeIndexedSummary", "已建档 {0:N0} 个文件 · {1} · 当前异常 {2:N0} 项", "{0:N0} indexed files · {1} · {2:N0} active issues", "登録済み {0:N0} 件 · {1} · 異常 {2:N0} 件");
     }
 }
