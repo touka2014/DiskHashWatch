@@ -1,0 +1,5 @@
+blank_issues_enabled: false
+contact_links:
+  - name: Configuration & Documentation
+    url: https://github.com/touka2014/DiskHashWatch/blob/main/docs/configuration.md
+    about: Check settings, manifest formats, diagnostics, and known scope before opening an issue.

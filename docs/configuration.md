@@ -4,7 +4,7 @@
 
 ## Monitoring settings
 
-Choose one local folder or volume per profile. Apply changes in **Settings**. Different roots keep separate catalogs. Displaying a volume in the device tree only selects it for inspection.
+Choose one local folder or volume per profile. Apply changes in **Settings**. Different roots keep separate catalogs. Selecting a drive in the sidebar opens its hardware and monitoring detail view without changing the active monitored folder.
 
 | Field | Type | Default | Meaning |
 | --- | --- | --- | --- |
@@ -18,6 +18,7 @@ Choose one local folder or volume per profile. Apply changes in **Settings**. Di
 | `MinuteOfDay` | Integer | 120 | Minutes after local midnight, from 0 to 1,439. The default is 02:00. |
 | Start at sign-in | Checkbox | Selected in initial setup | Saving registers the current user's tray startup preference in Windows. |
 | Display language | Choice | Simplified Chinese | English and Japanese are also available. Language selection is saved immediately. |
+| Appearance | Choice | Use system setting | Switch live between System, Light, and Dark Fluent themes (saved in `theme.json`). |
 
 NTFS and ReFS bind catalogs to the volume and the chosen directory's identity. Re-selecting the same directory after its drive letter changes can reopen its original catalog. When a directory replaces the monitored root at the same path, the monitor reattaches and reconciles against its trusted records.
 

@@ -1,0 +1,78 @@
+name: Bug Report
+description: Report unexpected behavior, UI glitches, or integrity verification issues.
+title: "[Bug]: "
+labels: ["bug"]
+body:
+  - type: markdown
+    attributes:
+      value: >
+        Thank you for reporting an issue. Please use disposable sample files when reproducing problems
+        and **do not upload personal file paths, private catalogs, or unredacted diagnostic logs**.
+
+  - type: input
+    id: version
+    attributes:
+      label: DiskHashWatch Version
+      placeholder: e.g. v1.0.0
+    validations:
+      required: true
+
+  - type: input
+    id: os
+    attributes:
+      label: Windows Version
+      placeholder: e.g. Windows 11 24H2 x64 / Windows 10 22H2 x64
+    validations:
+      required: true
+
+  - type: dropdown
+    id: filesystem
+    attributes:
+      label: Target Volume Filesystem
+      options:
+        - NTFS
+        - ReFS
+        - exFAT
+        - FAT32
+        - Not volume-specific (UI / settings / packaging)
+    validations:
+      required: true
+
+  - type: dropdown
+    id: privilege
+    attributes:
+      label: Running Mode
+      options:
+        - Standard user
+        - Administrator (USN journal enabled)
+        - Not sure
+    validations:
+      required: false
+
+  - type: textarea
+    id: description
+    attributes:
+      label: What happened?
+      description: Describe the issue clearly, including what you expected to happen instead.
+    validations:
+      required: true
+
+  - type: textarea
+    id: repro
+    attributes:
+      label: Steps to Reproduce
+      description: Minimal steps using a disposable folder or sample file.
+      placeholder: |
+        1. Create a temporary folder with `sample.txt`
+        2. Enable monitoring on that folder
+        3. ...
+    validations:
+      required: true
+
+  - type: checkboxes
+    id: privacy
+    attributes:
+      label: Privacy Check
+      options:
+        - label: I have removed any personal file paths, volume GUIDs, or sensitive logs from this report.
+          required: true
