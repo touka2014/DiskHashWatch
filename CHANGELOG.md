@@ -4,7 +4,7 @@ All notable changes to **DiskHashWatch** are documented in this file.
 
 The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html). Each release carries an English codename preserved consistently across multilingual release notes.
 
-## [2.0.0] "Silent Sentinel" (unreleased)
+## [2.0.0] "Silent Sentinel" - 2026-12-24
 
 Release notes and upgrade instructions are available in [English](./docs/v2.0.0.md) and [Simplified Chinese](./docs/v2.0.0.zh-CN.md).
 
