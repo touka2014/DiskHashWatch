@@ -10,6 +10,7 @@ function Assert-Fixture([bool]$Test, [string]$Message) {
 
 function Get-FixtureAudit([string]$StatePath) {
     $catalog = Join-Path $StatePath 'collections\fixture.sqlite3'
+    if (Test-Path -LiteralPath ($catalog + '.other')) { $catalog += '.other' }
     [pscustomobject]@{
         Root = 'test-root'
         Volume = 'test-volume'
@@ -23,9 +24,9 @@ function Get-FixtureAudit([string]$StatePath) {
     }
 }
 
-function Test-UpdateCase([string]$Area, [bool]$Reject) {
-    $caseName = if ($Reject) { 'rollback' } else { 'success' }
-    $scenario = Join-Path $Area $caseName
+function Test-UpdateCase([string]$Area, [ValidateSet('success', 'wal', 'baseline', 'catalog')][string]$CaseName) {
+    $reject = $CaseName -ne 'success'
+    $scenario = Join-Path $Area $CaseName
     $install = Join-Path $scenario 'install'
     $statePath = Join-Path $scenario 'state'
     $collections = Join-Path $statePath 'collections'
@@ -38,7 +39,7 @@ function Test-UpdateCase([string]$Area, [bool]$Reject) {
     [IO.File]::WriteAllText((Join-Path $statePath 'settings.json'), '{"Enabled":true,"test":true}')
     [IO.File]::WriteAllText((Join-Path $collections 'fixture.sqlite3'), 'synthetic original reference bytes')
     [IO.File]::WriteAllText((Join-Path $collections 'fixture.sqlite3-wal'), 'synthetic committed WAL bytes')
-    if ($Reject) { [IO.File]::WriteAllText((Join-Path $scenario 'inject-wal-change'), '') }
+    if ($reject) { [IO.File]::WriteAllText((Join-Path $scenario "inject-$CaseName"), '') }
     [IO.File]::Copy((Join-Path $Area 'previous.exe'), $image)
     $oldHash = (Get-FileHash -LiteralPath $image).Hash
     $newHash = (Get-FileHash -LiteralPath $candidate).Hash
@@ -73,15 +74,25 @@ function Test-UpdateCase([string]$Area, [bool]$Reject) {
         foreach ($key in $original.State.PSObject.Properties.Name) {
             Assert-Fixture ($backup.State.$key -ceq $original.State.$key -and $currentState.State.$key -ceq $original.State.$key) "Snapshot or live fixture differs in $key."
         }
-        if ($Reject) {
-            Assert-Fixture ($expectedFailure -like '*Catalog verification failed for WalFingerprint*Previous installation retained or restored*') "The deliberate WAL mismatch did not cause a clean rollback: $expectedFailure"
+        if ($reject) {
+            $reason = switch ($CaseName) {
+                'wal' { 'Catalog verification failed for WalFingerprint' }
+                'baseline' { 'Catalog verification failed for BaselineFingerprint' }
+                'catalog' { 'The configured root, volume, or catalog changed.' }
+            }
+            Assert-Fixture ($expectedFailure -like "*$reason*Previous installation retained or restored*") "Expected rejection for $CaseName. $expectedFailure"
             Assert-Fixture ((Get-FileHash -LiteralPath $image).Hash -eq $oldHash -and
                 (Get-FileHash -LiteralPath (Join-Path $runDir 'rejected.exe')).Hash -eq $newHash) 'Rollback executable hashes disagree.'
             $failed = Get-FixtureAudit (Join-Path $runDir 'state-after-failure')
-            Assert-Fixture ($failed.State.WalFingerprint -cne $original.State.WalFingerprint) 'Rollback did not preserve the failing candidate state separately.'
+            $preserved = switch ($CaseName) {
+                'wal' { $failed.State.WalFingerprint -cne $original.State.WalFingerprint }
+                'baseline' { $failed.State.BaselineFingerprint -cne $original.State.BaselineFingerprint }
+                'catalog' { $failed.Catalog.EndsWith('.other') -and $failed.State.BaselineFingerprint -ceq $original.State.BaselineFingerprint }
+            }
+            Assert-Fixture ($preserved -and $currentState.Catalog -ceq $original.Catalog) 'Failed state or restored catalog selection is incorrect.'
             Assert-Fixture (($events -contains "$($current.Id) old started") -and ($events -match ' new held$') -and
                 ($events -match ' new stopped$') -and -not ($events -match ' new continued$')) 'Rejected process was released or recovery did not restart the original.'
-            Write-Output 'PASS actual updater rejected changed WAL bytes, restored the original executable/settings/catalog/WAL, and restarted the original process.'
+            Write-Output "PASS updater rejected $CaseName mismatch, restored the original executable/settings/catalog/WAL and restarted the original fixture."
         } else {
             Assert-Fixture (-not $expectedFailure -and $result.PID -eq $current.Id -and (Get-FileHash -LiteralPath $image).Hash -eq $newHash) "Update did not install the candidate: $expectedFailure"
             Assert-Fixture (($events -contains "$($current.Id) new held") -and ($events -contains "$($current.Id) new continued")) 'Ready/Continue/Running handshake was not completed.'
@@ -106,8 +117,9 @@ try {
         & $compiler /nologo /target:winexe /reference:System.Windows.Forms.dll ("/define:" + $edition.ToUpperInvariant()) ("/out:" + $output) $source
         if ($LASTEXITCODE -ne 0) { throw 'Cannot compile the isolated fixture.' }
     }
-    Test-UpdateCase $area $false
-    Test-UpdateCase $area $true
+    foreach ($scenarioName in @('success', 'wal', 'baseline', 'catalog')) {
+        Test-UpdateCase $area $scenarioName
+    }
 } finally {
     $full = (Resolve-Path -LiteralPath $area).Path
     if ([IO.Path]::GetDirectoryName($full) -ine $tempRoot -or [IO.Path]::GetFileName($full) -cne $fixtureName) {

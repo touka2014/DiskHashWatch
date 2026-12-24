@@ -9,7 +9,6 @@ namespace DiskHashWatch;
 
 public partial class MainWindow
 {
-    readonly Dictionary<string, Button> driveButtons = new(StringComparer.OrdinalIgnoreCase);
     List<LocalVolume> volumes = [];
     string? volumeError;
     bool inventoryLoaded;
@@ -71,120 +70,7 @@ public partial class MainWindow
 
     void BuildTree()
     {
-        SidebarDisksLabel.Text = L.T("View.Machine");
-        SidebarVolumesPanel.Children.Clear();
-        driveButtons.Clear();
-
-        var symbolFont = (FontFamily)FindResource("SymbolFont");
-        var navStyle = (Style)FindResource("SidebarNavButton");
-
-        foreach (var v in volumes)
-        {
-            bool monitored = IsVolumeMonitored(v);
-
-            var row = new DockPanel { LastChildFill = true };
-
-            // Right metadata: green dot (when monitored) + filesystem format + capacity usage %
-            var meta = new StackPanel
-            {
-                Orientation = Orientation.Horizontal,
-                VerticalAlignment = VerticalAlignment.Center,
-                Margin = new Thickness(6, 0, 0, 0),
-            };
-            if (monitored)
-            {
-                var dot = new System.Windows.Shapes.Ellipse
-                {
-                    Width = 7,
-                    Height = 7,
-                    Margin = new Thickness(0, 0, 6, 0),
-                    VerticalAlignment = VerticalAlignment.Center,
-                    ToolTip = settings.Root,
-                };
-                dot.SetResourceReference(System.Windows.Shapes.Shape.FillProperty, "SystemFillColorSuccessBrush");
-                meta.Children.Add(dot);
-            }
-            if (!string.IsNullOrEmpty(v.Format) && v.Format != "—")
-            {
-                var fs = new TextBlock
-                {
-                    Text = v.Format,
-                    FontSize = 10.5,
-                    Margin = new Thickness(0, 0, 5, 0),
-                    VerticalAlignment = VerticalAlignment.Center,
-                };
-                fs.SetResourceReference(TextBlock.ForegroundProperty, "TextFillColorTertiaryBrush");
-                meta.Children.Add(fs);
-            }
-            if (v.Total > 0)
-            {
-                var pct = new TextBlock
-                {
-                    Text = v.Ratio,
-                    FontSize = 11,
-                    MinWidth = 30,
-                    TextAlignment = TextAlignment.Right,
-                    VerticalAlignment = VerticalAlignment.Center,
-                };
-                pct.SetResourceReference(TextBlock.ForegroundProperty, "TextFillColorSecondaryBrush");
-                meta.Children.Add(pct);
-            }
-            DockPanel.SetDock(meta, Dock.Right);
-            row.Children.Add(meta);
-
-            // Left: distinct SSD / HDD / USB glyph + drive letter & label
-            var icon = new TextBlock
-            {
-                Text = v.DriveGlyph,
-                FontFamily = symbolFont,
-                FontSize = 13,
-                Width = 16,
-                TextAlignment = TextAlignment.Center,
-                VerticalAlignment = VerticalAlignment.Center,
-                Margin = new Thickness(0, 0, 7, 0),
-            };
-            icon.SetResourceReference(
-                TextBlock.ForegroundProperty,
-                v.IsSsd ? "AccentTextFillColorPrimaryBrush" : "TextFillColorSecondaryBrush"
-            );
-            DockPanel.SetDock(icon, Dock.Left);
-            row.Children.Add(icon);
-
-            string title = v.Letter + "  " + (string.IsNullOrEmpty(v.Label) ? L.T("View.LocalVolume") : v.Label);
-            row.Children.Add(new TextBlock
-            {
-                Text = title,
-                VerticalAlignment = VerticalAlignment.Center,
-                TextTrimming = TextTrimming.CharacterEllipsis,
-            });
-
-            var button = new Button
-            {
-                Style = navStyle,
-                Content = row,
-                ToolTip = string.Join("  ·  ", new[]
-                {
-                    v.Letter + (string.IsNullOrEmpty(v.Label) ? "" : " " + v.Label),
-                    v.MediaAndBus,
-                    v.Format,
-                    v.Total > 0 ? $"{v.Ratio} ({v.FreeText} / {v.TotalText})" : "",
-                    v.Model,
-                    monitored ? settings.Root : ""
-                }.Where(s => s.Length > 0)),
-            };
-            System.Windows.Automation.AutomationProperties.SetName(button, title);
-            var captured = v;
-            button.Click += (_, _) =>
-            {
-                VolumeTable.SelectedItem = captured;
-                SetVolumeMode(detail: true);
-                Tab(4);
-                UpdateVolume();
-            };
-            driveButtons[v.Root] = button;
-            SidebarVolumesPanel.Children.Add(button);
-        }
-
+        SetContext();
         UpdateVolumesSummary();
         SelectTreePage();
     }
@@ -213,25 +99,42 @@ public partial class MainWindow
 
     void SideNavClick(object sender, RoutedEventArgs e)
     {
-        if (sender == SideNav0) Tab(0);
+        if (sender == SideHome) Tab(5);
+        else if (sender == SideNav0) Tab(0);
         else if (sender == SideNav1) Tab(1);
+        else if (sender == SideChanges) Tab(1, changes: true);
         else if (sender == SideNav2) Tab(2);
         else if (sender == SideNav3) Tab(3);
     }
 
     void SideAllVolumesClick(object sender, RoutedEventArgs e)
     {
+        bool returning = page == 4 && volumeDetailMode;
         SetVolumeMode(detail: false);
         Tab(4);
+        if (returning) VolumeTable.Focus();
     }
 
     void VolumeTableDoubleClick(object sender, MouseButtonEventArgs e)
     {
-        if (VolumeTable.SelectedItem is LocalVolume)
-        {
-            SetVolumeMode(detail: true);
-            UpdateVolume();
-        }
+        if (e.OriginalSource is DependencyObject origin &&
+            ItemsControl.ContainerFromElement(VolumeTable, origin) is DataGridRow)
+            OpenVolumeDetails();
+    }
+
+    void VolumeKey(object sender, KeyEventArgs e)
+    {
+        if (e.Key != Key.Enter || Keyboard.Modifiers != ModifierKeys.None) return;
+        e.Handled = true;
+        OpenVolumeDetails();
+    }
+
+    void OpenVolumeDetails()
+    {
+        if (VolumeTable.SelectedItem is not LocalVolume) return;
+        SetVolumeMode(detail: true);
+        UpdateVolume();
+        BackToVolumes.Focus();
     }
 
     void DetailViewFilesClick(object sender, RoutedEventArgs e) => Tab(0);
@@ -258,15 +161,14 @@ public partial class MainWindow
     void SelectTreePage()
     {
         SideNav0.Tag = page == 0 ? "Active" : null;
-        SideNav1.Tag = page == 1 ? "Active" : null;
+        SideNav1.Tag = page == 1 && !changePage ? "Active" : null;
+        SideChanges.Tag = page == 1 && changePage ? "Active" : null;
         SideNav2.Tag = page == 2 ? "Active" : null;
         SideNav3.Tag = page == 3 ? "Active" : null;
-        SideAllVolumes.FontWeight = page == 4 && !volumeDetailMode ? FontWeights.SemiBold : FontWeights.Normal;
-        string? selectedRoot = page == 4 && volumeDetailMode && VolumeTable.SelectedItem is LocalVolume v ? v.Root : null;
-        foreach (var pair in driveButtons)
-            pair.Value.Tag = selectedRoot != null
-                && pair.Key.Equals(selectedRoot, StringComparison.OrdinalIgnoreCase)
-                ? "Active" : null;
+        SideHome.Tag = page == 5 ? "Active" : null;
+        ScopeButton.Tag = page == 4 ? "Active" : null;
+        FindMenu.IsEnabled = page is 0 or 1;
+        DetailsMenu.IsEnabled = ActiveTable is { HasItems: true };
     }
 
     void VolumeSelected(object sender, SelectionChangedEventArgs e)
@@ -401,7 +303,12 @@ public partial class MainWindow
     void SetContext()
     {
         string scope = settings.Enabled ? settings.Root : L.T("View.Disconnected");
-        SidebarDbLabel.Text = L.T("UI.Database") + " · " + scope;
+        var volume = volumes.FirstOrDefault(IsVolumeMonitored);
+        string leaf = Path.GetFileName(scope.TrimEnd(Path.DirectorySeparatorChar));
+        SidebarDbLabel.Text = volume != null && volume.Root.Equals(scope, StringComparison.OrdinalIgnoreCase)
+            ? $"{volume.Label} ({volume.Letter})" : leaf.Length == 0 ? scope : leaf;
+        DiskCaption.Text = volume == null ? L.T("Shell.Active") : volume.Format + "  ·  " + Paths.Size(volume.Total);
+        ScopeButton.ToolTip = scope;
         SidebarDbLabel.ToolTip = scope;
     }
 
@@ -409,7 +316,7 @@ public partial class MainWindow
     {
         if (VolumeTable.SelectedItem is not LocalVolume { CanMonitor: true } v)
             return;
-        Tab(3);
+        SelectSection("scope");
         RootBox.Text =
             settings.Volume.Equals(v.GuidPath, StringComparison.OrdinalIgnoreCase)
                 ? settings.Root

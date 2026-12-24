@@ -3,7 +3,13 @@
     <TargetFramework>net10.0-windows</TargetFramework>
     <ImplicitUsings>enable</ImplicitUsings>
     <Nullable>enable</Nullable>
-    <Version>1.0.0</Version>
+    <Version>2.0.0</Version>
+    <ReleaseCodename>Silent Sentinel</ReleaseCodename>
     <RootNamespace>DiskHashWatch</RootNamespace>
+  </PropertyGroup>
+  <!-- Even a compressed bundle can expose absolute PDB paths in its managed assemblies. -->
+  <PropertyGroup Condition="'$(PublishSingleFile)' == 'true'">
+    <DebugType>none</DebugType>
+    <DebugSymbols>false</DebugSymbols>
   </PropertyGroup>
 </Project>

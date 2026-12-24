@@ -30,6 +30,12 @@ public sealed class Desktop : Application
     [STAThread]
     public static void Main(string[] args)
     {
+        // Keep unsupported systems out of profile, login and single-instance handling.
+        if (!OperatingSystem.IsWindowsVersionAtLeast(10))
+        {
+            Environment.ExitCode = 1150; // ERROR_OLD_WIN_VERSION
+            return;
+        }
         using var identity = WindowsIdentity.GetCurrent();
         var owner = identity.User!;
         var key = owner.Value;
@@ -308,7 +314,7 @@ public sealed class Desktop : Application
         window.Activate();
     }
 
-    async Task ExitApp()
+    internal async Task ExitApp()
     {
         if (exiting)
             return;

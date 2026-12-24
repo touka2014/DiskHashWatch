@@ -22,8 +22,8 @@ public partial class MainWindow
     {
         var until = diagnostics.DetailedUntil;
         // A Stop command under the pointer must remain Stop if its timer fires
-        // while the Help menu is open. Refresh the action after dismissal.
-        if (until.HasValue || !HelpMenu.IsSubmenuOpen || !traceMenuStops)
+        // while the Tools menu is open. Refresh the action after dismissal.
+        if (until.HasValue || !ToolsMenu.IsSubmenuOpen || !traceMenuStops)
             traceMenuStops = until.HasValue;
         var state = (until, engine != null, traceMenuStops, closing, L.Language);
         if (displayedTrace == state) return;

@@ -5,7 +5,7 @@
 DiskHashWatch is a local-only Windows desktop utility that operates strictly on local volumes selected by the user. It does **not** make outbound network connections, collect telemetry, or phone home.
 
 - **Binary verification**: Official GitHub Releases include a `SHA256SUMS.txt` file. Always verify downloaded binaries with `Get-FileHash .\DiskHashWatch.exe -Algorithm SHA256` before running them.
-- **Data safety**: DiskHashWatch detects silent corruption, unexpected changes, and missing files, but it never repairs corrupted bytes automatically and never overwrites a recorded baseline without explicit user confirmation.
+- **Data safety**. DiskHashWatch reports differences from trusted hashes. Standard mode keeps missing paths silent, including accidental deletions. Choose Strict to review these paths. The app never repairs corrupted bytes automatically and requires confirmation and a matching reread to accept a changed file.
 - **Local diagnostics**: Optional diagnostic logs stay on your machine under `%LOCALAPPDATA%\DiskHashWatch\`. Never attach personal file lists, private catalogs, or unredacted logs to public issues.
 
 ## Reporting a Vulnerability

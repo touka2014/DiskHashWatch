@@ -25,7 +25,17 @@
     </Setter>
   </Style>
 
-  <!-- Slim native Menu host + compact top-level MenuItem so the top bar stays 38px across Light & Dark themes -->
+  <Style x:Key="TableHeading" TargetType="DataGridColumnHeader">
+    <Setter Property="Background" Value="{DynamicResource CardBackgroundFillColorSecondaryBrush}"/>
+    <Setter Property="Foreground" Value="{DynamicResource TextFillColorSecondaryBrush}"/>
+    <Setter Property="FontWeight" Value="SemiBold"/>
+    <Setter Property="FontSize" Value="12"/>
+    <Setter Property="Padding" Value="9,0"/>
+    <Setter Property="BorderThickness" Value="0,0,0,1"/>
+    <Setter Property="BorderBrush" Value="{DynamicResource DividerStrokeColorDefaultBrush}"/>
+    <Setter Property="HorizontalContentAlignment" Value="Left"/>
+  </Style>
+
   <Style x:Key="CompactTopMenu" TargetType="Menu">
     <Setter Property="Background" Value="Transparent"/>
     <Setter Property="Foreground" Value="{DynamicResource TextFillColorPrimaryBrush}"/>
@@ -43,7 +53,7 @@
   <Style x:Key="CompactTopMenuItem" TargetType="MenuItem">
     <Setter Property="Foreground" Value="{DynamicResource TextFillColorPrimaryBrush}"/>
     <Setter Property="Background" Value="Transparent"/>
-    <Setter Property="Height" Value="26"/>
+    <Setter Property="Height" Value="32"/>
     <Setter Property="Padding" Value="9,0"/>
     <Setter Property="Margin" Value="0,0,2,0"/>
     <Setter Property="FontSize" Value="13"/>
@@ -101,7 +111,7 @@
     <Setter Property="Background" Value="Transparent"/>
     <Setter Property="BorderThickness" Value="0"/>
     <Setter Property="Foreground" Value="{DynamicResource TextFillColorPrimaryBrush}"/>
-    <Setter Property="Height" Value="30"/>
+    <Setter Property="Height" Value="40"/>
     <Setter Property="Margin" Value="0,1"/>
     <Setter Property="Padding" Value="10,0,8,0"/>
     <Setter Property="HorizontalContentAlignment" Value="Stretch"/>
@@ -129,6 +139,10 @@
             <Trigger Property="IsPressed" Value="True">
               <Setter TargetName="Bg" Property="Background" Value="{DynamicResource SubtleFillColorTertiaryBrush}"/>
             </Trigger>
+            <Trigger Property="IsEnabled" Value="False">
+              <Setter Property="Opacity" Value=".55"/>
+              <Setter Property="Cursor" Value="Arrow"/>
+            </Trigger>
             <Trigger Property="Tag" Value="Active">
               <Setter TargetName="Bg" Property="Background" Value="{DynamicResource SubtleFillColorSecondaryBrush}"/>
               <Setter TargetName="Indicator" Property="Visibility" Value="Visible"/>
@@ -145,7 +159,7 @@
     <Setter Property="Background" Value="Transparent"/>
     <Setter Property="BorderThickness" Value="0"/>
     <Setter Property="Padding" Value="4,1"/>
-    <Setter Property="FontSize" Value="11"/>
+    <Setter Property="FontSize" Value="13"/>
     <Setter Property="Foreground" Value="{DynamicResource AccentTextFillColorPrimaryBrush}"/>
     <Setter Property="Cursor" Value="Hand"/>
     <Setter Property="Template">
@@ -169,7 +183,7 @@
     <Setter Property="Background" Value="{DynamicResource CardBackgroundFillColorDefaultBrush}"/>
     <Setter Property="BorderBrush" Value="{DynamicResource CardStrokeColorDefaultBrush}"/>
     <Setter Property="BorderThickness" Value="1"/>
-    <Setter Property="CornerRadius" Value="6"/>
+    <Setter Property="CornerRadius" Value="8"/>
     <Setter Property="SnapsToDevicePixels" Value="True"/>
   </Style>
 
@@ -177,12 +191,12 @@
     <Setter Property="Background" Value="{DynamicResource CardBackgroundFillColorSecondaryBrush}"/>
     <Setter Property="BorderBrush" Value="{DynamicResource DividerStrokeColorDefaultBrush}"/>
     <Setter Property="BorderThickness" Value="0,0,0,1"/>
-    <Setter Property="CornerRadius" Value="5,5,0,0"/>
+    <Setter Property="CornerRadius" Value="7,7,0,0"/>
     <Setter Property="Padding" Value="12,6"/>
   </Style>
 
   <Style x:Key="PageHeading" TargetType="TextBlock">
-    <Setter Property="FontSize" Value="15"/>
+    <Setter Property="FontSize" Value="21"/>
     <Setter Property="FontWeight" Value="SemiBold"/>
     <Setter Property="Foreground" Value="{DynamicResource TextFillColorPrimaryBrush}"/>
     <Setter Property="VerticalAlignment" Value="Center"/>
@@ -190,20 +204,20 @@
 
   <Style x:Key="SectionText" TargetType="TextBlock">
     <Setter Property="FontWeight" Value="SemiBold"/>
-    <Setter Property="FontSize" Value="12.5"/>
+    <Setter Property="FontSize" Value="14"/>
     <Setter Property="Foreground" Value="{DynamicResource TextFillColorPrimaryBrush}"/>
     <Setter Property="VerticalAlignment" Value="Center"/>
   </Style>
 
   <Style x:Key="SettingsGroupHeading" TargetType="TextBlock">
     <Setter Property="FontWeight" Value="SemiBold"/>
-    <Setter Property="FontSize" Value="12.5"/>
+    <Setter Property="FontSize" Value="14"/>
     <Setter Property="Foreground" Value="{DynamicResource AccentTextFillColorPrimaryBrush}"/>
     <Setter Property="VerticalAlignment" Value="Center"/>
   </Style>
 
   <Style x:Key="SidebarSectionLabel" TargetType="TextBlock">
-    <Setter Property="FontSize" Value="11"/>
+    <Setter Property="FontSize" Value="13"/>
     <Setter Property="FontWeight" Value="SemiBold"/>
     <Setter Property="Foreground" Value="{DynamicResource TextFillColorTertiaryBrush}"/>
     <Setter Property="TextTrimming" Value="CharacterEllipsis"/>
@@ -244,6 +258,7 @@
 
   <!-- Monospace SHA-256 read-only box -->
   <Style x:Key="HashValueText" TargetType="TextBox">
+    <Setter Property="TextWrapping" Value="Wrap"/>
     <Setter Property="FontFamily" Value="Cascadia Mono, Consolas, Microsoft YaHei UI"/>
     <Setter Property="FontSize" Value="12"/>
     <Setter Property="IsReadOnly" Value="True"/>
@@ -252,7 +267,7 @@
     <Setter Property="BorderBrush" Value="{DynamicResource DividerStrokeColorDefaultBrush}"/>
     <Setter Property="BorderThickness" Value="1"/>
     <Setter Property="Padding" Value="8,3"/>
-    <Setter Property="MinHeight" Value="25"/>
+    <Setter Property="MinHeight" Value="32"/>
     <Setter Property="VerticalContentAlignment" Value="Center"/>
     <Setter Property="Template">
       <Setter.Value>
@@ -322,13 +337,73 @@
     <Setter Property="ToolTip" Value="{Binding RelativeSource={RelativeSource Self}, Path=Text}"/>
   </Style>
 
+  <!-- Announce only user-facing values, including on templated columns. -->
+  <Style x:Key="FileRowStyle" TargetType="DataGridRow" BasedOn="{StaticResource FluentRowStyle}">
+    <Setter Property="AutomationProperties.ItemStatus" Value="{Binding Kind}"/>
+    <Setter Property="AutomationProperties.Name">
+      <Setter.Value>
+        <MultiBinding StringFormat="{}{0} · {1}">
+          <Binding Path="RelativePath"/>
+          <Binding Path="(AutomationProperties.ItemStatus)" RelativeSource="{RelativeSource Self}"/>
+        </MultiBinding>
+      </Setter.Value>
+    </Setter>
+  </Style>
+  <Style x:Key="FindingRowStyle" TargetType="DataGridRow" BasedOn="{StaticResource FluentRowStyle}">
+    <Setter Property="AutomationProperties.ItemStatus" Value="{Binding Kind}"/>
+    <Setter Property="AutomationProperties.Name">
+      <Setter.Value>
+        <MultiBinding StringFormat="{}{0} · {1}">
+          <Binding Path="DisplayPath"/>
+          <Binding Path="(AutomationProperties.ItemStatus)" RelativeSource="{RelativeSource Self}"/>
+        </MultiBinding>
+      </Setter.Value>
+    </Setter>
+    <Style.Triggers>
+      <DataTrigger Binding="{Binding ApprovalPending}" Value="True">
+        <Setter Property="AutomationProperties.ItemStatus" Value="{DynamicResource Changes.Queued}"/>
+      </DataTrigger>
+    </Style.Triggers>
+  </Style>
+  <Style x:Key="VolumeRowStyle" TargetType="DataGridRow" BasedOn="{StaticResource FluentRowStyle}">
+    <Setter Property="AutomationProperties.Name">
+      <Setter.Value>
+        <MultiBinding StringFormat="{}{0} · {1}">
+          <Binding Path="Letter"/>
+          <Binding Path="Label"/>
+        </MultiBinding>
+      </Setter.Value>
+    </Setter>
+  </Style>
+  <Style x:Key="RoundRowStyle" TargetType="DataGridRow" BasedOn="{StaticResource FluentRowStyle}">
+    <Setter Property="AutomationProperties.Name">
+      <Setter.Value>
+        <MultiBinding StringFormat="{}{0} · {1}">
+          <Binding Path="When"/>
+          <Binding Path="Result"/>
+        </MultiBinding>
+      </Setter.Value>
+    </Setter>
+  </Style>
+  <Style x:Key="StatusCellStyle" TargetType="DataGridCell" BasedOn="{StaticResource FluentCellStyle}">
+    <Setter Property="AutomationProperties.Name"
+            Value="{Binding Path=(AutomationProperties.ItemStatus), RelativeSource={RelativeSource AncestorType=DataGridRow}}"/>
+  </Style>
+  <Style x:Key="MediaCellStyle" TargetType="DataGridCell" BasedOn="{StaticResource FluentCellStyle}">
+    <Setter Property="AutomationProperties.Name" Value="{Binding MediaBadge}"/>
+  </Style>
+  <Style x:Key="RatioCellStyle" TargetType="DataGridCell" BasedOn="{StaticResource FluentCellStyle}">
+    <Setter Property="AutomationProperties.Name" Value="{Binding Ratio}"/>
+  </Style>
+
   <!-- Semantic Status Pill for FileEntry rows -->
   <DataTemplate x:Key="FileStatePillTemplate">
     <Border x:Name="Pill" CornerRadius="4" Padding="7,1" HorizontalAlignment="Left" VerticalAlignment="Center"
             Background="{DynamicResource SystemFillColorNeutralBackgroundBrush}">
-      <TextBlock x:Name="PillText" Text="{Binding Kind}" FontSize="12" FontWeight="SemiBold"
+      <TextBlock x:Name="PillText" FontSize="12" FontWeight="SemiBold"
+                 Text="{Binding Path=(AutomationProperties.ItemStatus), RelativeSource={RelativeSource AncestorType=DataGridRow}}"
                  Foreground="{DynamicResource TextFillColorSecondaryBrush}"
-                 ToolTip="{Binding Kind}"/>
+                 ToolTip="{Binding Text, RelativeSource={RelativeSource Self}}"/>
     </Border>
     <DataTemplate.Triggers>
       <DataTrigger Binding="{Binding State}" Value="ok">
@@ -351,6 +426,10 @@
         <Setter TargetName="Pill" Property="Background" Value="{DynamicResource SystemFillColorCautionBackgroundBrush}"/>
         <Setter TargetName="PillText" Property="Foreground" Value="{DynamicResource SystemFillColorCautionBrush}"/>
       </DataTrigger>
+      <DataTrigger Binding="{Binding IsPathChange}" Value="True">
+        <Setter TargetName="Pill" Property="Background" Value="{DynamicResource SystemFillColorNeutralBackgroundBrush}"/>
+        <Setter TargetName="PillText" Property="Foreground" Value="{DynamicResource TextFillColorSecondaryBrush}"/>
+      </DataTrigger>
       <DataTrigger Binding="{Binding State}" Value="unstable">
         <Setter TargetName="Pill" Property="Background" Value="{DynamicResource SystemFillColorCautionBackgroundBrush}"/>
         <Setter TargetName="PillText" Property="Foreground" Value="{DynamicResource SystemFillColorCautionBrush}"/>
@@ -358,6 +437,10 @@
       <DataTrigger Binding="{Binding State}" Value="changed">
         <Setter TargetName="Pill" Property="Background" Value="{DynamicResource SystemFillColorCriticalBackgroundBrush}"/>
         <Setter TargetName="PillText" Property="Foreground" Value="{DynamicResource SystemFillColorCriticalBrush}"/>
+      </DataTrigger>
+      <DataTrigger Binding="{Binding Detail}" Value="仅追加日志内容">
+        <Setter TargetName="Pill" Property="Background" Value="{DynamicResource SystemFillColorAttentionBackgroundBrush}"/>
+        <Setter TargetName="PillText" Property="Foreground" Value="{DynamicResource AccentTextFillColorPrimaryBrush}"/>
       </DataTrigger>
       <DataTrigger Binding="{Binding State}" Value="error">
         <Setter TargetName="Pill" Property="Background" Value="{DynamicResource SystemFillColorCriticalBackgroundBrush}"/>
@@ -370,14 +453,19 @@
   <DataTemplate x:Key="FindingStatePillTemplate">
     <Border x:Name="Pill" CornerRadius="4" Padding="7,1" HorizontalAlignment="Left" VerticalAlignment="Center"
             Background="{DynamicResource SystemFillColorNeutralBackgroundBrush}">
-      <TextBlock x:Name="PillText" Text="{Binding Kind}" FontSize="12" FontWeight="SemiBold"
+      <TextBlock x:Name="PillText" FontSize="12" FontWeight="SemiBold"
+                 Text="{Binding Path=(AutomationProperties.ItemStatus), RelativeSource={RelativeSource AncestorType=DataGridRow}}"
                  Foreground="{DynamicResource TextFillColorSecondaryBrush}"
-                 ToolTip="{Binding Kind}"/>
+                 ToolTip="{Binding Text, RelativeSource={RelativeSource Self}}"/>
     </Border>
     <DataTemplate.Triggers>
       <DataTrigger Binding="{Binding State}" Value="missing">
         <Setter TargetName="Pill" Property="Background" Value="{DynamicResource SystemFillColorCautionBackgroundBrush}"/>
         <Setter TargetName="PillText" Property="Foreground" Value="{DynamicResource SystemFillColorCautionBrush}"/>
+      </DataTrigger>
+      <DataTrigger Binding="{Binding IsPathChange}" Value="True">
+        <Setter TargetName="Pill" Property="Background" Value="{DynamicResource SystemFillColorNeutralBackgroundBrush}"/>
+        <Setter TargetName="PillText" Property="Foreground" Value="{DynamicResource TextFillColorSecondaryBrush}"/>
       </DataTrigger>
       <DataTrigger Binding="{Binding State}" Value="unstable">
         <Setter TargetName="Pill" Property="Background" Value="{DynamicResource SystemFillColorCautionBackgroundBrush}"/>
@@ -394,6 +482,18 @@
       <DataTrigger Binding="{Binding State}" Value="error">
         <Setter TargetName="Pill" Property="Background" Value="{DynamicResource SystemFillColorCriticalBackgroundBrush}"/>
         <Setter TargetName="PillText" Property="Foreground" Value="{DynamicResource SystemFillColorCriticalBrush}"/>
+      </DataTrigger>
+      <DataTrigger Binding="{Binding State}" Value="unresolved">
+        <Setter TargetName="Pill" Property="Background" Value="{DynamicResource SystemFillColorCriticalBackgroundBrush}"/>
+        <Setter TargetName="PillText" Property="Foreground" Value="{DynamicResource SystemFillColorCriticalBrush}"/>
+      </DataTrigger>
+      <DataTrigger Binding="{Binding Detail}" Value="仅追加日志内容">
+        <Setter TargetName="Pill" Property="Background" Value="{DynamicResource SystemFillColorAttentionBackgroundBrush}"/>
+        <Setter TargetName="PillText" Property="Foreground" Value="{DynamicResource AccentTextFillColorPrimaryBrush}"/>
+      </DataTrigger>
+      <DataTrigger Binding="{Binding ApprovalPending}" Value="True">
+        <Setter TargetName="Pill" Property="Background" Value="{DynamicResource SystemFillColorAttentionBackgroundBrush}"/>
+        <Setter TargetName="PillText" Property="Foreground" Value="{DynamicResource AccentTextFillColorPrimaryBrush}"/>
       </DataTrigger>
     </DataTemplate.Triggers>
   </DataTemplate>

@@ -17,7 +17,7 @@ public sealed partial class MonitorEngine
     string journalScanAtStart = "";
     long journalRetryAfter;
     bool journalRetryRequested;
-    public string FileSystem { get; private set; } = "";
+    public string FileSystem => db.FileSystem;
     public bool JournalActive => journal != null;
     static bool JournalFailure(Exception e) => e is Win32Exception or IOException or InvalidDataException
         or UnauthorizedAccessException or System.Security.SecurityException;
@@ -43,6 +43,8 @@ public sealed partial class MonitorEngine
                 diagnostics?.Write("journal.anchor", new { lost });
             }
             else if (!recoverAll && !db.HasHeldOrigins() && string.IsNullOrEmpty(db.Meta(Catalog.JournalScan))
+                && (db.Meta("inventory.rules") is string priorRules ? priorRules == ruleFingerprint
+                    : Paths.IsVolumeRoot(settings.Root) && settings.NewFileExclusions.Length == 0)
                 && long.TryParse(db.Meta(Catalog.JournalScanned), out long last)
                 && last <= Paths.Now && last > Paths.Now - 86400)
             {

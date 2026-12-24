@@ -35,7 +35,11 @@ public sealed partial class Catalog
     public (long Faults, long Revision) ReadAlerts()
     {
         using var connection = Connect();
-        using var query = Cmd(connection, "SELECT faults,revision FROM alert_state WHERE id=1");
+        using var query = Cmd(connection, ContentPolicy
+            ? "SELECT (SELECT count(*) FROM contentRisks),revision FROM integrityNotice WHERE id=1"
+            : separateChanges
+            ? "SELECT faults-(SELECT count(*) FROM pathChanges),(SELECT revision FROM attention WHERE id=1) FROM alert_state WHERE id=1"
+            : "SELECT faults,revision FROM alert_state WHERE id=1");
         using var row = query.ExecuteReader();
         if (!row.Read())
             throw new InvalidDataException("Missing catalog alert counters.");

@@ -52,7 +52,7 @@ internal static class FolderPollingRegression
     public static async Task Run(string parent, string state, Action<bool, string> check)
     {
         string root = Directory.CreateDirectory(Path.Combine(parent, "folder-mode-" + Guid.NewGuid().ToString("N"))).FullName;
-        var settings = Settings.Bind(root, new Settings { QuietSeconds = 1, IdleSeconds = 1, Weekly = false });
+        var settings = Settings.Bind(root, new Settings { Review = ReviewMode.Custom, QuietSeconds = 1, IdleSeconds = 1, Weekly = false });
         string edited = Path.Combine(root, "edited.bin");
         string empty = Path.Combine(root, "empty.bin");
         const string baseline = "original";

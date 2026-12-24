@@ -12,7 +12,7 @@ internal readonly record struct JournalHead(ulong Id, long First, long Next)
 }
 
 internal readonly record struct JournalRecord(string Id, string Parent, string Name, uint Reason,
-    FileAttributes Attributes, ushort Version, long Usn);
+    FileAttributes Attributes, ushort Version, long Usn, long Time = 0);
 
 internal sealed class UsnFeed : IDisposable
 {
@@ -123,8 +123,11 @@ internal sealed class UsnFeed : IDisposable
                 throw new InvalidDataException("Invalid USN filename component");
             string id = Convert.ToHexString(row.Slice(8, width)).PadRight(32, '0');
             string parent = Convert.ToHexString(row.Slice(8 + width, width)).PadRight(32, '0');
+            long fileTime = BitConverter.ToInt64(row[(usnAt + 8)..]);
+            long observed = fileTime > 116444736000000000 && fileTime <= 2650467743999999999
+                ? fileTime / 10_000_000 - 11644473600 : 0;
             records.Add(new(id, parent, name, BitConverter.ToUInt32(row[(usnAt + 16)..]),
-                (FileAttributes)BitConverter.ToUInt32(row[(usnAt + 28)..]), version, usn));
+                (FileAttributes)BitConverter.ToUInt32(row[(usnAt + 28)..]), version, usn, observed));
             at += len;
         }
         return (next, records);

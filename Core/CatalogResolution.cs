@@ -9,8 +9,8 @@ public sealed partial class Catalog
     const string RelinkPending = "等待复核新位置的内容";
     const string RelinkFailed = "新位置未通过复核，已保留原路径和基准";
     const string RemovedDetail = "用户已确认移除，文件返回时将与原基准复核";
-    const string MoveActions = "('rename','rename-id','rotation-id','relink','journal-relink')";
-    const string PathActions = "('rename','rename-id','rotation-id','relink','journal-relink','confirm-removal','returned','absent','recycled')";
+    const string MoveActions = "('rename','rename-id','rotation-id','relink','journal-relink','identity-relink')";
+    const string PathActions = "('rename','rename-id','rotation-id','relink','journal-relink','identity-relink','confirm-removal','undo-removal','exclude','resume','returned','absent','recycled')";
 
     // A pathname can be reused. Include outbound moves as well as inbound ones
     // and label the result explicitly as the history of this pathname.
@@ -21,8 +21,8 @@ public sealed partial class Catalog
         """;
 
     void InitializeResolutions() => Exec($"""
-        CREATE INDEX IF NOT EXISTS location_source ON history(path,id) WHERE action IN {PathActions};
-        CREATE INDEX IF NOT EXISTS location_target ON history(newhash,id) WHERE action IN {MoveActions};
+        CREATE INDEX IF NOT EXISTS review_source ON history(path,id) WHERE action IN {PathActions};
+        CREATE INDEX IF NOT EXISTS review_target ON history(newhash,id) WHERE action IN {MoveActions};
         CREATE TABLE IF NOT EXISTS relinkRequests(
           source TEXT PRIMARY KEY, target TEXT NOT NULL UNIQUE, hash TEXT NOT NULL,
           generation INTEGER NOT NULL, volume TEXT NOT NULL, id TEXT) WITHOUT ROWID;
@@ -79,7 +79,7 @@ public sealed partial class Catalog
                 || p.IndexOfAny(Path.GetInvalidFileNameChars()) >= 0))
             throw new IOException("请选择监控目录内的普通文件");
         string full = Path.GetFullPath(relative, monitoredRoot);
-        if (!Paths.Inside(monitoredRoot, full) || Paths.Ignored(Path.GetRelativePath(monitoredRoot, full)))
+        if (!Paths.Inside(monitoredRoot, full) || Paths.Ignored(Path.GetRelativePath(monitoredRoot, full), monitoredRoot, FileSystem))
             throw new IOException("请选择监控目录内的普通文件");
         return full;
     }
@@ -101,6 +101,8 @@ public sealed partial class Catalog
 
     void RequireCurrentMissing(SqliteConnection connection, Finding source, string volume)
     {
+        if (monitoredVolume != null && !monitoredVolume.Equals(volume, StringComparison.OrdinalIgnoreCase))
+            throw new IOException(StaleFinding);
         if (source.State != "missing" || source.Expected == null || !ConfirmAbsent(source.Path, volume))
             throw new IOException(StaleFinding);
         using var current = Cmd(connection, """
@@ -125,17 +127,19 @@ public sealed partial class Catalog
             """, ("r", round), ("d", reason), ("p", source), ("t", Paths.Now));
     }
 
-    public void ConfirmRemoval(Finding source, string expectedVolume)
+    public void ConfirmRemoval(Finding source, string expectedVolume) =>
+        ConfirmRemovals([source], expectedVolume);
+
+    void ConfirmOne(SqliteConnection connection, Finding source, string expectedVolume)
     {
-        using var connection = Connect();
-        using var tx = connection.BeginTransaction();
         RequireCurrentMissing(connection, source, expectedVolume);
+        using var pending = Cmd(connection, "SELECT 1 FROM relinkRequests WHERE source=$p OR target=$p", ("p", source.Path));
+        if (pending.ExecuteScalar() != null) throw new IOException(StaleFinding);
         SettleOldJob(connection, source.Path, RemovedDetail);
         Write(connection, """
             UPDATE files SET state='removed',detail=$d,due=NULL,approved=NULL,gen=gen+1 WHERE path=$p;
             INSERT INTO history(time,path,action,oldhash) VALUES($t,$p,'confirm-removal',$h);
             """, ("p", source.Path), ("d", RemovedDetail), ("t", Paths.Now), ("h", source.Expected));
-        tx.Commit();
     }
 
     public void QueueRelink(Finding source, string targetRelativePath, string expectedVolume,
@@ -153,11 +157,23 @@ public sealed partial class Catalog
         }
         using var connection = Connect();
         using var tx = connection.BeginTransaction();
+        CheckReviewRoot(connection, expectedVolume);
         RequireCurrentMissing(connection, source, expectedVolume);
         var names = new PathSpelling(monitoredRoot!);
         string target = MatchObservedPath(connection, names.OnDiskSpelling(Path.GetRelativePath(monitoredRoot!, full)));
         if (names.Compare(source.Path, target) != false) throw new IOException(StaleFinding);
+        if (source.Candidate != null && target == source.Candidate && !journalConfirmed)
+        {
+            using var matching = Cmd(connection, """
+                SELECT a.id FROM fileIdentity a JOIN fileIdentity b ON b.id=a.id AND b.birth=a.birth
+                  JOIN files f ON f.path=b.path AND f.state='ok' AND f.due IS NULL
+                WHERE a.path=$old AND b.path=$new AND a.links=1 AND b.links=1 AND f.hash=$hash AND f.actual=f.hash
+                """, ("old", source.Path), ("new", target), ("hash", source.Expected));
+            requiredFileId = "identity:" + (matching.ExecuteScalar() as string ?? throw new IOException(StaleFinding));
+        }
         using var existing = Cmd(connection, "SELECT hash FROM files WHERE path=$p", ("p", target));
+        using var excluded = Cmd(connection, "SELECT 1 FROM files WHERE path=$p AND state='excluded'", ("p", target));
+        if (excluded.ExecuteScalar() != null) throw new IOException(StaleFinding);
         if (existing.ExecuteScalar() is string targetHash && targetHash != source.Expected)
             throw new IOException("所选位置已有不同的基准");
         using var assigned = Cmd(connection, "SELECT source FROM relinkRequests WHERE target=$p", ("p", target));
@@ -172,7 +188,7 @@ public sealed partial class Catalog
               ON CONFLICT(path) DO UPDATE SET due=max(COALESCE(due,0),$due),gen=gen+1;
             UPDATE files SET detail=$d WHERE path=$p;
             """, ("p", source.Path), ("h", source.Expected), ("g", source.Generation), ("v", expectedVolume),
-            ("id", journalConfirmed ? requiredFileId : null), ("target", target), ("due", Paths.Now + settleSeconds), ("d", RelinkPending));
+            ("id", requiredFileId), ("target", target), ("due", Paths.Now + settleSeconds), ("d", RelinkPending));
         tx.Commit();
     }
 
@@ -196,6 +212,8 @@ public sealed partial class Catalog
         using var current = Cmd(db, """
             SELECT 1 FROM files WHERE path=$p AND state='missing' AND hash=$h AND gen=$g AND due IS NULL
             """, ("p", source), ("h", expected), ("g", generation));
+        bool byIdentity = requiredId?.StartsWith("identity:", StringComparison.Ordinal) == true;
+        if (byIdentity) requiredId = requiredId![9..];
         bool matches = state == "ok" && actual == expected && verifiedStamp.HasValue
             && (requiredId == null || verifiedStamp.Value.Id == requiredId)
             && current.ExecuteScalar() != null;
@@ -210,6 +228,12 @@ public sealed partial class Catalog
                 using var probe = File.OpenHandle(full, FileMode.Open, FileAccess.Read, FileShare.Read);
                 Native.CheckLocation(probe, full, volume);
                 matches = Native.Stamp(probe) == verifiedStamp && ConfirmAbsent(source, volume);
+                if (matches && byIdentity)
+                {
+                    using var birth = Cmd(db, "SELECT birth FROM fileIdentity WHERE path=$p AND id=$id AND links=1",
+                        ("p", source), ("id", requiredId));
+                    matches = birth.ExecuteScalar() is long created && Native.IdentityGuard(probe) == (created, 1u);
+                }
             }
             catch (Exception e) when (e is IOException or UnauthorizedAccessException or Win32Exception)
             { matches = false; }
@@ -225,7 +249,7 @@ public sealed partial class Catalog
               SELECT path,hash,bytes,$t+60 FROM files WHERE path=$p;
             INSERT INTO history(time,path,action,oldhash,newhash) VALUES($t,$p,$action,$hash,$target);
             DELETE FROM files WHERE path=$p;
-            """, ("t", Paths.Now), ("p", source), ("action", requiredId == null ? "relink" : "journal-relink"),
+            """, ("t", Paths.Now), ("p", source), ("action", byIdentity ? "identity-relink" : requiredId == null ? "relink" : "journal-relink"),
             ("hash", expected), ("target", target));
     }
 }

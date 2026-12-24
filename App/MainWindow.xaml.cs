@@ -1,4 +1,5 @@
 using System.Globalization;
+using System.Reflection;
 using System.IO;
 using System.Windows;
 using System.Windows.Automation;
@@ -30,7 +31,7 @@ public partial class MainWindow : Window
         hasNext,
         switchingLanguage,
         pollingAlerts;
-    string? roundError, settingsError, alertReadError;
+    string? roundError, settingsError, alertReadError, summaryReadError;
     string settingsErrorKey = "View.SaveFailed";
     long lastRead,
         lastFilesRead;
@@ -83,7 +84,7 @@ public partial class MainWindow : Window
         {
             if (settings.Enabled && !string.IsNullOrEmpty(settings.Root))
             {
-                var prepared = new MonitorEngine(settings, home, startImmediately: false, diagnostics: diagnostics);
+                var prepared = new MonitorEngine(settings, home, startImmediately: false, diagnostics: diagnostics, requireExisting: true);
                 try
                 {
                     if (startMonitoring) prepared.Start();
@@ -99,16 +100,17 @@ public partial class MainWindow : Window
         catch (Exception e)
         {
             diagnostics.Error("catalog.openError", e);
-            loadError = e.Message;
+            loadError = CatalogFault.Describe(e);
         }
         LoadSettings();
         if (loadError != null)
             ShowSettingsError("View.StartupRecovery", loadError);
         RefreshTraceControls();
         ready = true;
+        foreach (var panel in new[] { Issues, History, Overview }) DetailVisibility(panel, false);
         L.Changed += ApplyLanguage;
         Closed += (_, _) => L.Changed -= ApplyLanguage;
-        Tab(loadError != null || engine == null ? 3 : 0);
+        Tab(loadError != null || engine == null ? 3 : 5);
         alertTimer.Tick += async (_, _) => await PollAlerts(Environment.TickCount64);
         alertTimer.Start();
         timer.Tick += async (_, _) =>
@@ -148,7 +150,7 @@ public partial class MainWindow : Window
         catch (Exception ex)
         {
             LanguageBox.SelectedValue = L.Language;
-            Error(ex.Message);
+            Error(CatalogFault.Describe(ex));
         }
     }
 
@@ -163,16 +165,16 @@ public partial class MainWindow : Window
         catch (Exception ex)
         {
             ThemeBox.SelectedValue = Theme.Mode;
-            Error(ex.Message);
+            Error(CatalogFault.Describe(ex));
         }
     }
 
     void CopyHashClick(object sender, RoutedEventArgs e)
     {
-        if (sender is not Button { Tag: string target } button || FindName(target) is not TextBox box)
+        if (sender is not Button { Tag: TextBox box } button)
             return;
         string value = box.Text.Trim();
-        if (string.IsNullOrEmpty(value) || value == "—")
+        if (!HasCopyValue.CanCopy(value))
             return;
         try
         {
@@ -188,7 +190,7 @@ public partial class MainWindow : Window
         }
         catch (Exception ex)
         {
-            Error(ex.Message);
+            Error(CatalogFault.Describe(ex));
         }
     }
 
@@ -207,6 +209,7 @@ public partial class MainWindow : Window
                     VolumeTable,
                     FileTable,
                     IssueTable,
+                    RecentRounds,
                     RoundTable,
                     RoundIssueTable,
                 }
@@ -256,22 +259,34 @@ public partial class MainWindow : Window
             .FromTimeSpan(TimeSpan.FromMinutes(settings.MinuteOfDay))
             .ToString("HH:mm");
         WeeklyBox.IsChecked = settings.Weekly;
+        ReviewBox.SelectedValue = settings.Review.ToString();
+        QuietChangesBox.IsChecked = settings.QuietPathChanges;
+        GroupBoxOption.IsChecked = settings.GroupMissing;
+        RecycleBox.IsChecked = settings.ReviewRecycleBin;
+        MovesBox.IsChecked = settings.FindMoves;
+        AuditBox.IsChecked = settings.LookupAuditEvents;
+        ExclusionsBox.Text = string.Join(Environment.NewLine, settings.NewFileExclusions);
+        SetModeControls();
         LoginBox.IsChecked = !settings.Enabled || Desktop.StartsAtLogin();
-        SettingsDb.Text = engine?.Data.Filename ?? Path.Combine(home, "collections");
+        SettingsDb.Text = engine?.Data.Filename ?? (settings.Enabled ? settings.Database(home) : Path.Combine(home, "collections"));
         SettingsDb.ToolTip = SettingsDb.Text;
+        savedForm = FormSnapshot();
+        SectionChanged(SectionBox, null!);
         SaveAction.Content = settings.Enabled ? L.T("View.Apply") : L.T("UI.SaveEnable");
     }
 
     void UndoSettings(object sender, RoutedEventArgs e) => LoadSettings();
 
-    void Tab(int next)
+    void Tab(int next, bool changes = false)
     {
+        if (next == 1) SetChangePage(changes && settings.ShowFileChanges());
         WorkTabs.SelectedItem = next switch
         {
             0 => Nav0,
             1 => Nav1,
             2 => Nav2,
             3 => Nav3,
+            5 => NavHome,
             _ => NavVolume,
         };
         SwitchView(next);
@@ -287,6 +302,7 @@ public partial class MainWindow : Window
     {
         bool changed = page != next;
         page = next;
+        if (next != 1 && changePage) SetChangePage(false);
         SetContext();
         SelectTreePage();
         if (changed || !IsLoaded)
@@ -314,11 +330,15 @@ public partial class MainWindow : Window
     void Controls(bool available)
     {
         MainAction.IsEnabled = VerifyMenu.IsEnabled =
-            available && engine?.Paused != true && summary?.Files > 0 && summary.Latest?.Ended != 0;
+            available && CanVerify;
         PauseAction.IsEnabled = PauseMenu.IsEnabled = available;
         ImportMenu.IsEnabled = ExportMenu.IsEnabled = available;
-        ExportIssuesAction.IsEnabled = available && summary?.Faults > 0;
+        LatestMenu.IsEnabled = available && summary?.Latest != null;
+        ContentMenu.IsEnabled = VaultMenu.IsEnabled = available;
+        StandardMenu.IsEnabled = StrictMenu.IsEnabled = available && !saving;
+        ExportIssuesAction.IsEnabled = available && summary is { Faults: > 0 } or { Unreadable: > 0 } or { Appends: > 0 };
         ExportRoundAction.IsEnabled = available && RoundTable.SelectedItem != null;
+        DetailsMenu.IsEnabled = available && ActiveTable is { HasItems: true };
         PrevFiles.IsEnabled = available && previousCursors.Count > 0;
         NextFiles.IsEnabled = available && hasNext;
     }
@@ -328,10 +348,14 @@ public partial class MainWindow : Window
         if (closing || saving || !ready)
             return;
         var current = engine;
+        DraftNotice.Visibility = page == 3 && !savedForm.SequenceEqual(FormSnapshot()) ? Visibility.Visible : Visibility.Collapsed;
         Controls(current != null);
         if (current == null)
         {
-            Footer.Text = L.T("View.Offline");
+            Footer.Text = HomeResult.Text = L.T("View.Offline");
+            HomeCoverage.Text = L.T("View.WaitingSetup");
+            HomeSymbol.Text = "\uE946"; ReportLink.Visibility = Visibility.Collapsed;
+            QueueStatus.Visibility = RiskStatus.Visibility = Visibility.Collapsed;
             CurrentFile.Text = L.T("View.WaitingSetup");
             LoadLabel.Text = L.T("View.Load", "—");
             TrackingLabel.Visibility = Visibility.Collapsed;
@@ -347,6 +371,8 @@ public partial class MainWindow : Window
             return;
         }
         var a = current.Activity;
+        ProgressText(ReadProgress, a.Size > 0 ? L.T("Review.Progress", Paths.Size(a.Read), Paths.Size(a.Size)) : null);
+        ProgressText(IdleProgress, !current.Paused && a.IdleRemaining is > 0 ? L.T("Review.Idle", a.IdleRemaining) : null);
         Badge.Text = Stage.Text = current.Paused ? L.T("View.Paused") : CoreText.Display(a.Stage);
         StatusLamp.SetResourceReference(
             System.Windows.Shapes.Shape.FillProperty,
@@ -382,12 +408,14 @@ public partial class MainWindow : Window
         Footer.Text =
             current.InventoryNotice.Length > 0
                 ? L.T("View.InventoryError", CoreText.Display(current.InventoryNotice))
-                : L.T("View.TotalBytes", summary == null ? "—" : Paths.Size(summary.Bytes));
+                : "SHA-256";
         Footer.ToolTip =
             current.InventoryNotice.Length > 0
                 ? CoreText.Display(current.InventoryNotice)
                 : current.Data.Filename;
         long now = Environment.TickCount64;
+        if (page == 5 && summary != null) UpdateHome(current, summary);
+        if (summaryReadError != null) Footer.Text = L.T("View.StatusError", CoreText.Display(summaryReadError));
         if (reading || (lastRead != 0 && now - lastRead < 2600))
             return;
         reading = true;
@@ -395,6 +423,12 @@ public partial class MainWindow : Window
         int tab = page,
             revision = viewRevision;
         var search = IssueSearch.Text.Trim();
+        var expanded = expandedPaths;
+        string scope = changePage ? ActivityFilter.SelectedValue as string ?? "activity" : IssueFilter.SelectedValue as string ?? "all";
+        var review = ShowEach.IsChecked == true && settings.GroupByDirectory()
+            ? settings with { Review = ReviewMode.Custom, GroupMissing = false, QuietPathChanges = settings.SeparateFileChanges(),
+                ReviewRecycleBin = settings.MarkRecycled(), FindMoves = settings.IdentifyMoves() }
+            : settings;
         var filter = FileSearch.Text.Trim();
         var cursor = fileCursor;
         bool readFiles =
@@ -408,14 +442,18 @@ public partial class MainWindow : Window
             var result = await Task.Run(() =>
                 (
                     current.Data.ReadSummary(),
-                    tab == 1 ? current.Data.Findings(search) : null,
-                    tab == 2 ? current.Data.Rounds() : null,
+                    tab == 1 ? VisibleIssues(current.Data, search, scope, review, expanded) : null,
+                    tab is 2 or 5 ? current.Data.Rounds() : null,
                     readFiles ? current.Data.ReadFiles(filter, cursor) : null
                 )
             );
             if (engine != current || closing)
                 return;
+            summaryReadError = null;
             summary = result.Item1;
+            RiskStatus.Visibility = summary.Faults > 0 && tab != 5 ? Visibility.Visible : Visibility.Collapsed;
+            QueueStatus.Visibility = summary.Pending > 0 ? Visibility.Visible : Visibility.Collapsed;
+            UpdateHome(current, summary);
             CountFiles.Text = summary.Files.ToString("N0", UiCulture);
             CountQueue.Text = summary.Pending.ToString("N0", UiCulture);
             CountFaults.Text = summary.Faults.ToString("N0", UiCulture);
@@ -424,28 +462,43 @@ public partial class MainWindow : Window
                 summary.Faults > 0 ? "SystemFillColorCriticalBrush" : "TextFillColorPrimaryBrush"
             );
             SideFileCount.Text = summary.Files > 0 ? summary.Files.ToString("N0", UiCulture) : "";
+            SideChangeCount.Text = summary.PathChanges == 0 ? "" : summary.PathChanges.ToString("N0", UiCulture);
             SideIssueCount.Text = summary.Faults.ToString("N0", UiCulture);
             SideIssueBadge.Visibility = summary.Faults > 0 ? Visibility.Visible : Visibility.Collapsed;
-            IssueCount.Text = L.T("View.IssueCount", summary.Faults);
+            ProgressText(RoundProgress, summary.Latest is { Ended: 0 } r
+                ? L.T("Review.Round", Math.Max(0, r.Total - r.Done - r.Deferred), r.Total) : null);
             if (page == 4 && volumeDetailMode && VolumeTable.SelectedItem is LocalVolume selectedVol)
                 UpdateVolumeMonitorCard(selectedVol, IsVolumeMonitored(selectedVol));
             if (revision != viewRevision)
                 return;
             if (result.Item2 is { } findings)
             {
-                BindRows(IssueTable, findings, x => x.Path);
-                _ = UpdateLocationHints();
+                BindIssues(findings);
+                int count = findings.Sum(CountItems);
+                IssueCount.Text = count == findings.Count ? L.T("Review.Count", count) : L.T("Shell.Groups", count, findings.Count);
                 IssueEmpty.Text =
-                    search.Length > 0 ? L.T("View.IssuesFiltered") : L.T("View.IssuesClear");
+                    changePage ? L.T("Review.ActivityEmpty")
+                    : expanded != null || search.Length > 0 || scope != "all" ? L.T("View.IssuesFiltered") : L.T("View.IssuesClear");
                 ShowEmpty(IssueEmpty, findings.Count == 0);
-                if (findings.Count == 500)
-                    IssueCount.Text += "  ·  " + L.T("View.First500");
+                ShowEmpty(IssueTable, findings.Count > 0);
             }
-            if (result.Item3 is { } rounds)
+            if (tab == 5 && result.Item3 is { } recent)
             {
-                BindRows(RoundTable, rounds, x => x.Id);
+                BindRounds(RecentRounds, recent.Take(3), selectFirst: false);
+                ShowEmpty(RecentRounds, recent.Count > 0);
+                ShowEmpty(RecentEmpty, recent.Count == 0);
+            }
+            else if (result.Item3 is { } rounds)
+            {
+                BindRounds(RoundTable, rounds, selectFirst: true);
+                if (requestedRound is long requested)
+                {
+                    RoundTable.SelectedItem = RoundTable.Items.Cast<RoundRow>().FirstOrDefault(x => x.Id == requested);
+                    requestedRound = null;
+                }
                 HistoryScope.Text = L.T("View.HistoryCount", rounds.Count);
                 ShowEmpty(RoundEmpty, rounds.Count == 0);
+                ShowEmpty(RoundTable, rounds.Count > 0);
             }
             if (result.Item4 is { } records)
             {
@@ -454,10 +507,11 @@ public partial class MainWindow : Window
                 if (hasNext)
                     records.RemoveAt(records.Count - 1);
                 fileRows = records;
-                BindRows(FileTable, records, x => x.RelativePath);
+                BindRows(FileTable, records, x => x.RelativePath, selectFirst: false);
                 FileEmpty.Text =
                     filter.Length > 0 ? L.T("View.FilesFiltered") : L.T("View.FilesEmpty");
                 ShowEmpty(FileEmpty, records.Count == 0);
+                ShowEmpty(FileTable, records.Count > 0);
                 PageLabel.Text = L.T("View.Page", previousCursors.Count + 1, records.Count);
             }
             Controls(true);
@@ -465,7 +519,11 @@ public partial class MainWindow : Window
         catch (Exception ex)
         {
             diagnostics.Error("view.refreshError", ex);
-            Footer.Text = L.T("View.StatusError", CoreText.Display(ex.Message));
+            if (current != engine || closing) return;
+            summaryReadError = CatalogFault.Describe(ex);
+            Footer.Text = L.T("View.StatusError", CoreText.Display(summaryReadError));
+            UpdateHome(current, summary ?? new Summary(0, 0, 0, 0, null));
+            Controls(true);
         }
         finally
         {
@@ -488,7 +546,7 @@ public partial class MainWindow : Window
         pollingAlerts = true;
         try
         {
-            var (faults, revision) = await Task.Run(current.Data.ReadAlerts);
+            var (faults, revision) = await Task.Run(current.Data.PendingNotice);
             if (current != engine || closing || saving)
                 return;
             alertReadError = null;
@@ -499,6 +557,7 @@ public partial class MainWindow : Window
                 Alert?.Invoke(L.T("View.Alert", faults));
                 deliveredRevision = revision;
                 lastAlertTick = tick;
+                await Task.Run(() => current.Data.MarkDelivered(revision));
             }
         }
         catch (Exception e)
@@ -507,7 +566,7 @@ public partial class MainWindow : Window
             {
                 diagnostics.Error("alerts.readError", e);
                 alertReadError = e.Message;
-                Alert?.Invoke(L.T("View.StatusError", CoreText.Display(e.Message)));
+                Alert?.Invoke(L.T("View.StatusError", CoreText.Display(CatalogFault.Describe(e))));
             }
         }
         finally
@@ -516,7 +575,30 @@ public partial class MainWindow : Window
         }
     }
 
-    static void BindRows<T, TKey>(DataGrid grid, List<T> rows, Func<T, TKey> key)
+    // WPF can reuse a cell provider for an equal record while it still points
+    // weakly at the discarded instance. Give each displayed row reference identity.
+    internal sealed class RoundRow(Round value)
+    {
+        public Round Value => value;
+        public long Id => value.Id;
+        public string When => value.When;
+        public string Result => value.Result;
+        public string Verified => value.Verified;
+        public string Duration => value.Duration;
+        public string Progress => value.Progress;
+        public long Risks => value.Risks;
+        public long Unregistered => value.Unregistered;
+    }
+
+    static void BindRounds(DataGrid grid, IEnumerable<Round> rounds, bool selectFirst)
+    {
+        var existing = grid.Items.Cast<RoundRow>().ToDictionary(row => row.Id);
+        var rows = rounds.Select(r => existing.TryGetValue(r.Id, out var row) && row.Value == r
+            ? row : new RoundRow(r)).ToList();
+        BindRows(grid, rows, row => row.Id, selectFirst);
+    }
+
+    static void BindRows<T, TKey>(DataGrid grid, List<T> rows, Func<T, TKey> key, bool selectFirst = true)
         where T : class
     {
         if (grid.ItemsSource is List<T> old && old.SequenceEqual(rows))
@@ -529,7 +611,7 @@ public partial class MainWindow : Window
                 : rows.FirstOrDefault(x =>
                     EqualityComparer<TKey>.Default.Equals(key(x), key(prior))
                 )
-        ) ?? rows.FirstOrDefault();
+        ) ?? (selectFirst ? rows.FirstOrDefault() : null);
     }
 
     static void ShowEmpty(UIElement element, bool empty) =>
@@ -545,6 +627,9 @@ public partial class MainWindow : Window
     void ShowFileDetails()
     {
         var f = FileTable.SelectedItem as FileEntry;
+        DetailVisibility(Overview, f != null);
+        ExcludeAction.IsEnabled = f is { State: "ok" or "excluded", Expected: not null, Pending: false };
+        ExcludeAction.Content = L.T(f?.State == "excluded" ? "Review.Resume" : "Review.Pause");
         TextValue(FilePath, f?.RelativePath);
         TextValue(FileDigest, f?.Expected);
         TextValue(FileActual, f?.Actual);
@@ -562,27 +647,30 @@ public partial class MainWindow : Window
         ShowIssueDetails();
     }
 
-    void ShowIssueDetails()
-    {
-        var f = IssueTable.SelectedItem as Finding;
-        bool missing = f is { State: "missing", Expected: not null };
-        AcceptAction.SetResourceReference(ContentControl.ContentProperty, missing ? "UI.ConfirmRemoval" : "UI.AcceptVersion");
-        AcceptAction.IsEnabled = missing || f?.State == "changed";
-        RelinkAction.Visibility = missing ? Visibility.Visible : Visibility.Collapsed;
-        TextValue(IssuePath, f?.Path);
-        TextValue(IssueDetail, f?.DisplayDetail);
-        TextValue(IssueExpected, f?.Expected);
-        TextValue(IssueActual, f?.Actual);
-        _ = UpdateLocationHints();
-    }
-
     int locationRevision;
 
     async Task UpdateLocationHints()
     {
         int revision = ++locationRevision;
         var current = engine;
-        if (current == null || IssueTable.SelectedItem is not Finding { State: "missing" } selected)
+        LocationHints.Visibility = Evidence.Visibility = Visibility.Collapsed;
+        if (current != null && IssueTable.SelectedItems.Count == 1 && IssueTable.SelectedItem is Finding { CanApprove: true } change)
+        {
+            try
+            {
+                var facts = await Task.Run(() => current.Data.Analyze([change]));
+                if (!closing && revision == locationRevision && current == engine && facts.TryGetValue(change.Path, out var info))
+                    ProgressText(Evidence, ReviewWindow.Explain(change, info));
+            }
+            catch (Exception ex)
+            {
+                if (!closing && revision == locationRevision && current == engine)
+                    diagnostics.Error("review.evidence", ex);
+            }
+            return;
+        }
+        if (current == null || IssueTable.SelectedItems.Count != 1 ||
+            IssueTable.SelectedItem is not Finding { State: "missing", Members: null } selected)
         {
             LocationHints.Visibility = Visibility.Collapsed;
             return;
@@ -591,14 +679,16 @@ public partial class MainWindow : Window
         {
             var paths = await Task.Run(() => current.Data.SuggestLocations(selected));
             if (revision != locationRevision || engine != current || closing) return;
-            LocationPaths.Text = string.Join(Environment.NewLine, paths);
+            CandidateAction.Visibility = selected.Candidate == null ? Visibility.Collapsed : Visibility.Visible;
+            LocationPaths.Text = string.Join(Environment.NewLine, paths.Select(path =>
+                path == selected.Candidate ? L.T("Review.Proof", path) : path));
             LocationHints.Visibility = paths.Count > 0 ? Visibility.Visible : Visibility.Collapsed;
         }
         catch (Exception e)
         {
             if (revision != locationRevision || closing) return;
             LocationHints.Visibility = Visibility.Collapsed;
-            Footer.Text = L.T("View.StatusError", CoreText.Display(e.Message));
+            Footer.Text = L.T("View.StatusError", CoreText.Display(CatalogFault.Describe(e)));
         }
     }
 
@@ -610,9 +700,10 @@ public partial class MainWindow : Window
 
     void UpdateRoundLabels()
     {
-        var r = RoundTable.SelectedItem as Round;
+        var r = (RoundTable.SelectedItem as RoundRow)?.Value;
         ExportRoundAction.IsEnabled = r != null && engine != null;
         RoundHeading.ToolTip = r?.Coverage;
+        DetailVisibility(History, r is { DetailCount: > 0 } || roundError != null);
         if (r == null)
         {
             RoundHeading.Text = L.T("UI.RoundIssues");
@@ -620,7 +711,7 @@ public partial class MainWindow : Window
             return;
         }
         RoundHeading.Text =
-            L.T("View.RoundHeading", r.Id, r.Result, r.Faults)
+            L.T("View.RoundHeading", r.Id, r.Result, r.Risks)
             + (r.Deferred > 0 ? "  ·  " + r.DeferredSummary : "")
             + (r.DetailCount > 500 ? "  ·  " + L.T("View.First500") : "");
         PastEmpty.Text =
@@ -634,7 +725,7 @@ public partial class MainWindow : Window
     {
         var current = engine;
         int rev = ++detailRevision;
-        var r = RoundTable.SelectedItem as Round;
+        var r = (RoundTable.SelectedItem as RoundRow)?.Value;
         roundError = null;
         RoundIssueTable.ItemsSource = null;
         ShowEmpty(PastEmpty, true);
@@ -648,6 +739,7 @@ public partial class MainWindow : Window
                 return;
             RoundIssueTable.ItemsSource = items;
             ShowEmpty(PastEmpty, items.Count == 0);
+            DetailVisibility(History, items.Count > 0);
             PastEmpty.Text = L.T("View.NoRoundDetail");
         }
         catch (Exception ex)
@@ -655,7 +747,7 @@ public partial class MainWindow : Window
             if (rev == detailRevision)
             {
                 diagnostics.Error("round.readError", ex);
-                roundError = ex.Message;
+                roundError = CatalogFault.Describe(ex);
                 PastEmpty.Text = CoreText.Display(roundError);
                 ShowEmpty(PastEmpty, true);
             }
@@ -699,8 +791,11 @@ public partial class MainWindow : Window
 
     void SearchChanged(object sender, TextChangedEventArgs e)
     {
-        if (ready)
-            DebounceSearch();
+        if (!ready) return;
+        expandedPaths = null;
+        BatchAction.Visibility = SelectResults.Visibility = Visibility.Collapsed;
+        IssueTable.ItemsSource = null;
+        DebounceSearch();
     }
 
     void DebounceSearch()
@@ -712,9 +807,7 @@ public partial class MainWindow : Window
 
     void MainClick(object sender, RoutedEventArgs e)
     {
-        if (!saving && !closing && MainAction.IsEnabled)
-            engine?.Verify();
-        InvalidateView();
+        VerifyFromTray();
     }
 
     public void TogglePause()
@@ -730,19 +823,25 @@ public partial class MainWindow : Window
 
     void CloseClick(object sender, RoutedEventArgs e) => Close();
 
+    internal static string ReleaseName
+    {
+        get
+        {
+            var app = typeof(MainWindow).Assembly;
+            var version = app.GetCustomAttribute<AssemblyInformationalVersionAttribute>()?.InformationalVersion.Split('+')[0]
+                ?? app.GetName().Version!.ToString(3);
+            var name = app.GetCustomAttributes<AssemblyMetadataAttribute>()
+                .FirstOrDefault(a => a.Key == "ReleaseCodename")?.Value;
+            return string.IsNullOrWhiteSpace(name) ? version : $"{version} — {name}";
+        }
+    }
+
     void AboutClick(object sender, RoutedEventArgs e) =>
-        MessageBox.Show(
-            this,
-            L.T("View.AboutBody", typeof(MainWindow).Assembly.GetName().Version!.ToString(3)),
-            L.T("UI.About"),
-            MessageBoxButton.OK,
-            MessageBoxImage.Information
-        );
+        Inform(L.T("UI.About"), L.T("View.AboutBody", ReleaseName));
 
     void FindClick(object sender, RoutedEventArgs e)
     {
-        if (page != 1)
-            Tab(0);
+        if (page is not (0 or 1)) return;
         var box = page == 1 ? IssueSearch : FileSearch;
         box.Focus();
         box.SelectAll();
@@ -756,7 +855,23 @@ public partial class MainWindow : Window
 
     void Shortcut(object sender, KeyEventArgs e)
     {
-        if (e.Key == Key.F5)
+        if (e.Key == Key.F1) { GuideClick(sender, e); e.Handled = true; }
+        else if (e.Key == Key.OemComma && Keyboard.Modifiers == ModifierKeys.Control)
+        {
+            Tab(3);
+            e.Handled = true;
+        }
+        else if (e.Key == Key.Escape && page == 4 && volumeDetailMode && !Commands.IsKeyboardFocusWithin)
+        {
+            SideAllVolumesClick(sender, e);
+            e.Handled = true;
+        }
+        else if (e.Key == Key.Escape && page is 0 or 1 or 2 && !Commands.IsKeyboardFocusWithin
+            && !IssueFilter.IsDropDownOpen && !ActivityFilter.IsDropDownOpen)
+        {
+            CloseDetails(sender, e); e.Handled = true;
+        }
+        else if (e.Key == Key.F5)
         {
             RefreshClick(sender, e);
             e.Handled = true;
@@ -775,7 +890,7 @@ public partial class MainWindow : Window
 
     void ChooseFolder(object sender, RoutedEventArgs e)
     {
-        Tab(3);
+        SelectSection("scope");
         Browse(sender, e);
     }
 
@@ -795,7 +910,9 @@ public partial class MainWindow : Window
         return v;
     }
 
-    async void SaveClick(object sender, RoutedEventArgs e)
+    async void SaveClick(object sender, RoutedEventArgs e) => await ApplySettings();
+
+    async Task ApplySettings(ReviewMode? mode = null)
     {
         if (closing || !lifecycle.Wait(0))
             return;
@@ -804,57 +921,69 @@ public partial class MainWindow : Window
         MonitorEngine? prepared = null;
         try
         {
-            if (
-                !TimeOnly.TryParseExact(
-                    HourBox.Text,
-                    "HH:mm",
-                    CultureInfo.InvariantCulture,
-                    DateTimeStyles.None,
-                    out var time
-                )
-            )
-                throw new ArgumentException(L.T("View.TimeFormat"));
-            var selectedRoot = RootBox.Text;
-            var options = settings with
+            Settings next;
+            if (mode.HasValue) next = settings with { Review = mode.Value };
+            else
             {
-                QuietSeconds = Number(QuietBox, L.T("UI.FileSettleTime"), 1, 86400),
-                IdleSeconds = Number(IdleBox, L.T("UI.DiskIdleTime"), 1, 3600),
-                BusyLimit = Number(BusyBox, L.T("UI.ActivityLimit"), 1, 95),
-                Weekly = WeeklyBox.IsChecked == true,
-                Weekday = (DayOfWeek)DayBox.SelectedIndex,
-                MinuteOfDay = time.Hour * 60 + time.Minute,
-            };
-            var next = await Task.Run(() => engine == null
-                ? Settings.Bind(selectedRoot, options) : options.BindPreferences(selectedRoot));
-            if (closing) return;
-            if (
-                settings.Root.Equals(next.Root, StringComparison.OrdinalIgnoreCase)
-                && settings.Volume != ""
-                && settings.Volume != next.Volume
-                && MessageBox.Show(
-                    this,
-                    L.T("View.ChangeVolumeBody"),
-                    L.T("View.ChangeVolume"),
-                    MessageBoxButton.YesNo,
-                    MessageBoxImage.Question
-                ) != MessageBoxResult.Yes
-            )
-                return;
-            if (
-                !settings.Enabled
-                || engine?.Data.Filename != next.Database(home)
-                || settings.Weekly != next.Weekly
-                || settings.Weekday != next.Weekday
-                || settings.MinuteOfDay != next.MinuteOfDay
-            )
-                next = next with { ScheduleFrom = Paths.Now };
+                if (
+                    !TimeOnly.TryParseExact(
+                        HourBox.Text,
+                        "HH:mm",
+                        CultureInfo.InvariantCulture,
+                        DateTimeStyles.None,
+                        out var time
+                    )
+                )
+                    throw new ArgumentException(L.T("View.TimeFormat"));
+                var selectedRoot = RootBox.Text;
+                var options = settings with
+                {
+                    QuietSeconds = Number(QuietBox, L.T("UI.FileSettleTime"), 1, 86400),
+                    IdleSeconds = Number(IdleBox, L.T("UI.DiskIdleTime"), 1, 3600),
+                    BusyLimit = Number(BusyBox, L.T("UI.ActivityLimit"), 1, 95),
+                    Weekly = WeeklyBox.IsChecked == true,
+                    Review = Enum.Parse<ReviewMode>((string)ReviewBox.SelectedValue),
+                    QuietPathChanges = QuietChangesBox.IsChecked == true,
+                    GroupMissing = GroupBoxOption.IsChecked == true,
+                    ReviewRecycleBin = RecycleBox.IsChecked == true,
+                    FindMoves = MovesBox.IsChecked == true,
+                    LookupAuditEvents = AuditBox.IsChecked == true,
+                    NewFileExclusions = ExclusionRules.Validate(ExclusionsBox.Text.Split('\n')),
+                    Weekday = (DayOfWeek)DayBox.SelectedIndex,
+                    MinuteOfDay = time.Hour * 60 + time.Minute,
+                };
+                next = await Task.Run(() => !settings.Enabled
+                    ? Settings.Bind(selectedRoot, options) : options.BindPreferences(selectedRoot));
+                if (closing) return;
+                if (settings.Enabled && settings.Database(home) != next.Database(home) && next.NewFileExclusions.Length > 0
+                    && !Ask(L.T("Review.Rules"), L.T("Review.RuleChange", next.Root)))
+                    return;
+                if (
+                    settings.Root.Equals(next.Root, StringComparison.OrdinalIgnoreCase)
+                    && settings.Volume != ""
+                    && settings.Volume != next.Volume
+                    && !Ask(L.T("View.ChangeVolume"), L.T("View.ChangeVolumeBody"))
+                )
+                    return;
+                if (
+                    !settings.Enabled
+                    || engine?.Data.Filename != next.Database(home)
+                    || settings.Weekly != next.Weekly
+                    || settings.Weekday != next.Weekday
+                    || settings.MinuteOfDay != next.MinuteOfDay
+                )
+                    next = next with { ScheduleFrom = Paths.Now };
+            }
             bool login = LoginBox.IsChecked == true;
             // Open the candidate before committing user preferences. Its worker
             // stays dormant until the old worker has released its watcher and database.
-            prepared = await Task.Run(() => new MonitorEngine(next, home, startImmediately: false, diagnostics: diagnostics));
+            bool requireExisting = settings.Enabled && settings.Database(home) == next.Database(home);
+            prepared = await Task.Run(() => new MonitorEngine(next, home, startImmediately: false,
+                diagnostics: diagnostics, requireExisting: requireExisting));
             if (closing)
                 return;
-            Desktop.SavePreferences(next, home, login);
+            if (mode.HasValue) next.Save(home);
+            else Desktop.SavePreferences(next, home, login);
             var old = engine;
             bool sameCatalog = old != null && old.Data.Filename == prepared.Data.Filename;
             Exception? retiringError = null;
@@ -876,6 +1005,7 @@ public partial class MainWindow : Window
                 engine.Pause(old.Paused);
             engine.Start();
             summary = null;
+            summaryReadError = null;
             if (!sameCatalog)
             {
                 deliveredRevision = null;
@@ -886,18 +1016,26 @@ public partial class MainWindow : Window
             ResetPaging();
             FileTable.ItemsSource = null;
             IssueTable.ItemsSource = null;
-            RoundTable.ItemsSource = null;
+            ShowEach.IsChecked = false;
+            expandedPaths = null;
+            if (!sameCatalog || mode.HasValue || settings.Review is ReviewMode.Standard or ReviewMode.Strict)
+            {
+                IssueSearch.Clear();
+                IssueFilter.SelectedIndex = 0;
+            }
+            RoundTable.ItemsSource = RecentRounds.ItemsSource = null;
             LoadSettings();
             BuildTree();
             ShowSettingsError("View.RetireError", retiringError?.Message);
-            Tab(retiringError == null ? 0 : 3);
+            Tab(retiringError == null ? 5 : 3);
         }
         catch (Exception ex)
         {
             if (!closing)
             {
                 diagnostics.Error("settings.applyError", ex);
-                ShowSettingsError("View.SaveFailed", ex.Message);
+                ShowSettingsError("View.SaveFailed", CatalogFault.Describe(ex));
+                Tab(3);
             }
         }
         finally
@@ -918,30 +1056,12 @@ public partial class MainWindow : Window
         }
     }
 
-    async void AcceptClick(object sender, RoutedEventArgs e)
-    {
-        var current = engine;
-        if (saving || closing || current == null || IssueTable.SelectedItem is not Finding f)
-            return;
-        bool missing = f.State == "missing";
-        if (!missing && f.State != "changed") return;
-        if (MessageBox.Show(this, L.T(missing ? "View.ConfirmRemovalBody" : "View.AcceptBody", f.Path),
-            L.T(missing ? "UI.ConfirmRemoval" : "View.Accept"), MessageBoxButton.YesNo,
-            MessageBoxImage.Question, MessageBoxResult.No) != MessageBoxResult.Yes) return;
-        if (!missing) { current.Accept(f); return; }
-        string volume = settings.Volume;
-        try { await Task.Run(() => current.Data.ConfirmRemoval(f, volume)); }
-        catch (Exception ex) { if (!closing) Error(ex.Message); }
-        lastRead = 0;
-        if (engine == current && !closing) await Refresh();
-    }
-
     async void LocateClick(object sender, RoutedEventArgs e)
     {
         var current = engine;
         if (saving || closing || current == null || IssueTable.SelectedItem is not Finding { State: "missing" } f)
             return;
-        string root = settings.Root, volume = settings.Volume;
+        string root = settings.Root;
         try
         {
             var matches = await Task.Run(() => current.Data.SuggestLocations(f));
@@ -958,12 +1078,9 @@ public partial class MainWindow : Window
             if (!Paths.Inside(root, dialog.FileName))
                 throw new IOException(CoreText.Display("请选择监控目录内的普通文件"));
             string target = Path.GetRelativePath(root, dialog.FileName);
-            if (MessageBox.Show(this, L.T("View.RelinkBody", f.Path, target), L.T("UI.LocateFile"),
-                MessageBoxButton.YesNo, MessageBoxImage.Question, MessageBoxResult.No) != MessageBoxResult.Yes)
-                return;
-            await Task.Run(() => current.Data.QueueRelink(f, target, volume));
+            await RequestLink(current, f, target);
         }
-        catch (Exception ex) { if (!closing) Error(ex.Message); }
+        catch (Exception ex) { if (!closing) Error(CatalogFault.Describe(ex)); }
         lastRead = 0;
         if (engine == current && !closing) await Refresh();
     }
@@ -987,33 +1104,24 @@ public partial class MainWindow : Window
         };
         if (dialog.ShowDialog(this) != true)
             return;
-        if (
-            MessageBox.Show(
-                this,
-                L.T("View.ImportBody"),
-                L.T("View.Import"),
-                MessageBoxButton.YesNo,
-                MessageBoxImage.Question,
-                MessageBoxResult.No
-            ) != MessageBoxResult.Yes
-        )
+        if (!Ask(L.T("View.Import"), L.T("View.ImportBody")))
             return;
         try
         {
             var root = settings.Root;
             var count = await Task.Run(() => current.Data.ImportReference(dialog.FileName, root));
-            MessageBox.Show(this, L.T("View.ImportResult", count), L.T("View.ImportDone"));
+            Inform(L.T("View.ImportDone"), L.T("View.ImportResult", count));
             lastRead = 0;
         }
         catch (Exception ex)
         {
-            Error(ex.Message);
+            Error(CatalogFault.Describe(ex));
         }
     }
 
     void ExportRound(object sender, RoutedEventArgs e)
     {
-        if (RoundTable.SelectedItem is Round r)
+        if (RoundTable.SelectedItem is RoundRow r)
             _ = Export(r.Id, false);
         else
             Error(L.T("View.SelectRound"));
@@ -1044,26 +1152,15 @@ public partial class MainWindow : Window
             if (Paths.Inside(settings.Root, dialog.FileName) || Paths.Inside(home, dialog.FileName))
                 throw new IOException(L.T("View.ExportLocation"));
             await Task.Run(() => catalog.Export(dialog.FileName, round, issues));
-            MessageBox.Show(
-                this,
-                L.T("View.ExportResult", dialog.FileName),
-                L.T("View.ExportDone")
-            );
+            Inform(L.T("View.ExportDone"), L.T("View.ExportResult", dialog.FileName));
         }
         catch (Exception e)
         {
-            Error(e.Message);
+            Error(CatalogFault.Describe(e));
         }
     }
 
-    void Error(string text) =>
-        MessageBox.Show(
-            this,
-            CoreText.Display(text),
-            "DiskHashWatch",
-            MessageBoxButton.OK,
-            MessageBoxImage.Information
-        );
+    void Error(string text) => Inform("DiskHashWatch", CoreText.Display(text));
 
     public async Task StopAsync()
     {

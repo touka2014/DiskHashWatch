@@ -93,11 +93,24 @@ public sealed partial class Catalog
         var touched = new HashSet<string>(StringComparer.Ordinal);
         var known = new HashSet<string>(StringComparer.Ordinal);
         var observed = new HashSet<string>(StringComparer.Ordinal);
+        var renameOrigins = new Dictionary<string, string>(StringComparer.Ordinal);
         using var byId = Cmd(db, "SELECT path FROM fileIdentity WHERE id=$id", ("id", ""));
         foreach (var change in records)
         {
             token.ThrowIfCancellationRequested();
             bool directory = (change.Attributes & FileAttributes.Directory) != 0;
+            if (!directory && (change.Reason & 0x1200) != 0)
+            {
+                string identity = serial + change.Id;
+                byId.Parameters["$id"].Value = identity;
+                var removed = new List<string>();
+                using (var matches = byId.ExecuteReader())
+                    while (matches.Read()) removed.Add(matches.GetString(0));
+                foreach (var oldName in removed)
+                    if (Path.GetFileName(oldName) == change.Name)
+                        ObserveRemoval(oldName, (change.Reason & 0x200) != 0 ? "delete" : "rename",
+                            change.Time > 0 ? change.Time : Paths.Now, false, identity);
+            }
             if (!directory && touched.Add(change.Id))
             {
                 byId.Parameters["$id"].Value = serial + change.Id;
@@ -105,6 +118,9 @@ public sealed partial class Catalog
                 while (rows.Read()) known.Add(rows.GetString(0));
             }
             if (directory && (change.Reason & UsnFeed.Namespace) == 0) continue;
+            string? origin = null;
+            if (!directory && (change.Reason & 0x3300) != 0)
+                renameOrigins.Remove(change.Id, out origin);
             var key = (change.Version, change.Parent);
             if (!parents.TryGetValue(key, out string? parent))
             {
@@ -116,8 +132,26 @@ public sealed partial class Catalog
             if (parent == null) { inventory = true; continue; }
             if (Path.IsPathRooted(parent)) continue;
             string path = Path.Combine(parent, change.Name);
-            if (Paths.Ignored(path)) continue;
+            // Only pair names in the same committed page and for one known, single-link file.
+            // Split pages or an unavailable parent leave a plain rename observation.
+            if (!directory && (change.Reason & 0x3300) == 0x1000)
+            {
+                using var source = Cmd(db, "SELECT 1 FROM fileIdentity WHERE path=$p AND id=$id AND links=1",
+                    ("p", path), ("id", serial + change.Id));
+                if (source.ExecuteScalar() != null) renameOrigins[change.Id] = path;
+            }
+            if (Paths.Ignored(path, root, FileSystem))
+            {
+                if (origin != null && (change.Reason & 0x3300) == 0x2000 && Paths.IsRecycleItem(Path.Combine(root, path)))
+                {
+                    ObserveRemoval(origin, "recycled", change.Time > 0 ? change.Time : Paths.Now, false, serial + change.Id);
+                    RememberRecycled(origin);
+                }
+                continue;
+            }
             if (directory || (change.Reason & 0x100000) != 0) { inventory = true; continue; }
+            if ((change.Reason & 5) != 0 && change.Time > 0)
+                RecordWrite(path, serial + change.Id, change.Time, change.Reason & 5);
             if ((change.Reason & 0x2000) != 0 && MatchObservedPath(path) != path) inventory = true;
             observed.Add(path);
         }

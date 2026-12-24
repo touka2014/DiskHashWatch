@@ -63,6 +63,24 @@ public sealed partial class Catalog
 
     internal void BeginInventory() => Exec("DELETE FROM inventorySeen");
 
+    // Run only on the worker after the update audit and root identity check.
+    // Remove stale queue rows without a digest. Keep all trusted expectations
+    // and unfinished operations, including copies waiting to inherit a digest.
+    internal void ClearMetadataRetries()
+    {
+        if (monitoredRoot == null || !Paths.IsVolumeRoot(monitoredRoot)
+            || !FileSystem.Equals("NTFS", StringComparison.OrdinalIgnoreCase)) return;
+        db.CreateFunction<string, bool>("dhw_metadata", p => Paths.Ignored(p, monitoredRoot, FileSystem));
+        Exec("""
+            DELETE FROM files WHERE due IS NOT NULL AND hash IS NULL AND approved IS NULL
+              AND state IN ('new','error','unstable') AND dhw_metadata(path)
+              AND NOT EXISTS(SELECT 1 FROM pendingCopies WHERE path=files.path)
+              AND NOT EXISTS(SELECT 1 FROM renameOrigins WHERE path=files.path)
+              AND NOT EXISTS(SELECT 1 FROM relinkRequests WHERE target=files.path)
+              AND NOT EXISTS(SELECT 1 FROM jobs WHERE path=files.path)
+            """);
+    }
+
     // The process could stop between an editor moving the original to a backup
     // and installing the replacement. Wall-clock time spent offline cannot
     // prove the old name was genuinely retired.

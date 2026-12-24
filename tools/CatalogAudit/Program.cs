@@ -10,13 +10,12 @@ using Microsoft.Data.Sqlite;
 internal static class Program
 {
     sealed record Audit(string QuickCheck, long Paths, long Baselines, long Bytes, long Queued,
-        long Faults, long Rounds, long ActiveRounds, long RoundJobs, string? Paused,
-        string BaselineFingerprint, string QueueFingerprint, string RoundFingerprint, string JobFingerprint);
+        long ActiveBaselines, long ActiveBytes, long Faults, long Rounds, long ActiveRounds, long RoundJobs, string? Paused,
+        string BaselineFingerprint, string StateFingerprint, string QueueFingerprint, string RoundFingerprint, string JobFingerprint);
 
     static SqliteConnection OpenReadOnly(string file)
     {
-        var db = new SqliteConnection(new SqliteConnectionStringBuilder
-            { DataSource = file, Mode = SqliteOpenMode.ReadOnly, Pooling = false, DefaultTimeout = 15 }.ToString());
+        var db = new SqliteConnection(Catalog.ConnectionString(file, SqliteOpenMode.ReadOnly));
         try
         {
             db.Open();
@@ -68,17 +67,31 @@ internal static class Program
             using var cmd = Query(tx, sql);
             return (long)cmd.ExecuteScalar()!;
         }
+        if (Count("PRAGMA application_id") != 0x44485731 || Count("PRAGMA user_version") != 1)
+            throw new InvalidDataException("Unrecognized catalog.");
+        // Identical fingerprints before and after an upgrade cannot by themselves
+        // identify a corrupt starting point. Retired references also have to survive.
+        if (Count("""
+            SELECT EXISTS(SELECT 1 FROM files WHERE
+              (hash IS NULL AND state IN ('ok','changed','removed','excluded','reference'))
+              OR (hash IS NOT NULL AND (typeof(hash)!='text' OR length(hash)!=64
+                  OR instr(hash,char(0))>0 OR hash GLOB '*[^0-9a-fA-F]*')))
+            """) != 0)
+            throw new InvalidDataException("Invalid SHA-256 baseline in catalog.");
         long files = Count("SELECT count(hash) FROM files");
         long bytes = Count("SELECT coalesce(sum(bytes),0) FROM files WHERE hash IS NOT NULL");
+        long active = Count("SELECT count(hash) FROM files WHERE state!='removed'");
+        long activeBytes = Count("SELECT coalesce(sum(bytes),0) FROM files WHERE hash IS NOT NULL AND state!='removed'");
         long faults = Count("SELECT count(*) FROM files WHERE state IN ('changed','missing','error','unstable')");
-        if (files != Count("SELECT files FROM metrics WHERE id=1") || bytes != Count("SELECT bytes FROM metrics WHERE id=1")
+        if (active != Count("SELECT files FROM metrics WHERE id=1") || activeBytes != Count("SELECT bytes FROM metrics WHERE id=1")
             || faults != Count("SELECT faults FROM alert_state WHERE id=1"))
             throw new InvalidDataException("A stored summary disagrees with its file rows.");
         using var pause = Query(tx, "SELECT v FROM meta WHERE k='paused'");
         return new("ok", Count("SELECT count(*) FROM files"), files, bytes,
-            Count("SELECT count(*) FROM files WHERE due IS NOT NULL"), faults, Count("SELECT count(*) FROM rounds"),
+            Count("SELECT count(*) FROM files WHERE due IS NOT NULL"), active, activeBytes, faults, Count("SELECT count(*) FROM rounds"),
             Count("SELECT count(*) FROM rounds WHERE ended=0"), Count("SELECT count(*) FROM jobs"), pause.ExecuteScalar() as string,
             Fingerprint(tx, "SELECT path,hash FROM files WHERE hash IS NOT NULL ORDER BY path COLLATE BINARY"),
+            Fingerprint(tx, "SELECT path,state,bytes,actual,approved,gen FROM files ORDER BY path COLLATE BINARY"),
             Fingerprint(tx, "SELECT path,due,gen,approved FROM files WHERE due IS NOT NULL ORDER BY path COLLATE BINARY"),
             Fingerprint(tx, "SELECT id,started,ended,total,done,faults,unregistered,inventoryNote,deferred FROM rounds ORDER BY id"),
             Fingerprint(tx, "SELECT round,path FROM jobs ORDER BY round,path COLLATE BINARY"));

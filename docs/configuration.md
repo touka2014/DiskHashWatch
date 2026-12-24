@@ -4,7 +4,7 @@
 
 ## Monitoring settings
 
-Choose one local folder or volume per profile. Apply changes in **Settings**. Different roots keep separate catalogs. Selecting a drive in the sidebar opens its hardware and monitoring detail view without changing the active monitored folder.
+Choose a local folder or volume in **Settings → Monitoring scope** and apply changes. Each root has its own catalog. Inspect drives under **Tools → Volumes** without changing the active root.
 
 | Field | Type | Default | Meaning |
 | --- | --- | --- | --- |
@@ -22,11 +22,56 @@ Choose one local folder or volume per profile. Apply changes in **Settings**. Di
 
 NTFS and ReFS bind catalogs to the volume and the chosen directory's identity. Re-selecting the same directory after its drive letter changes can reopen its original catalog. When a directory replaces the monitored root at the same path, the monitor reattaches and reconciles against its trusted records.
 
+## Review modes and notifications
+
+Use **Check** or **Settings → Results & notifications**. New profiles and former Smart profiles use Standard. Explicit Strict and Custom selections are preserved. Older profiles without a mode continue in Strict.
+
+- **Standard** only notifies you of content risks. Deletions, renames, moves and unexplained absences are silent. File activity is hidden. This also means no alert for accidental deletion.
+- **Strict** adds **File activity** for paths still absent, including possible moves, Recycle Bin events and unexplained absences. These have separate counts and require no acknowledgement.
+- **Custom (advanced)** retains the earlier independent options for missing files, grouping, Recycle Bin labels and move suggestions.
+
+Both Standard and Strict retain the original SHA-256. Known absent paths skip later rounds. A returning file is checked against the original digest. Disappearance cannot clear an unresolved mismatch. Unreadable files do not count as verified.
+
+A new mismatch prompts a confirming read. Even two consistent reads can reflect an intentional edit. A potential corruption label requires additional evidence such as unchanged identity, size and change time. Verify against a trusted copy. The same outstanding mismatch does not lead to repeated notifications. For `.log` and `.jsonl`, an append with a verified original prefix is informational. These checks never automatically update a baseline.
+
+### Inspecting file activity in Strict mode
+
+1. In **File activity**, search by path or filter by event. Grouping combines absences in the same directory within ten minutes. Double-click a group to expand it or choose **Show individually**.
+2. Inspect possible moves. Linking a candidate requires a fresh identity and digest check. Other copies with the same hash require judgment.
+3. Optionally select several intentional removals and review the paths. Confirmation retains history and digests and leaves files untouched. A returned path, stale record or unverified volume cancels the batch.
+4. Filter by **Confirmed removals** to undo confirmation. Returning files are checked even without an undo.
+
+Notifications, USN records and Recycle Bin moves cannot prove intent. Events may be unavailable or expired. The first observation of a missing file may be the only time available. Optional Windows Security log lookup is off by default. On request, it reads existing event 4663 records for the exact path within five minutes either side of that time. Delete access can also accompany moves and renames. The monitor leaves system auditing unchanged, does not store process details and never confirms a removal from such evidence.
+
+### Reviewing content changes
+
+In **Reports**, use search and filters to narrow the results. **Review all** opens every eligible mismatch in those results. Missing files, read errors and pending checks are skipped. To work with a subset, select rows with Ctrl or Shift and choose **Review selected**. Use **Review change** for a single file.
+
+Select a row to inspect its full path and both SHA-256 values. The checkboxes control approval independently. All files in the preview start checked. Uncheck any uncertain files and choose **Approve and recheck**. Closing or cancelling queues nothing. If any checked record is stale, the whole submission is cancelled. After submission each file is read again independently. Its new version replaces the saved digest only if the fresh SHA-256 matches the preview.
+
+- An append requires the original-length prefix to match the saved SHA-256. File growth alone is insufficient.
+- JSON comparisons count added and removed top-level keys or distinct string entries in arrays. UTF-8 files up to 8 MiB and 32,768 unique entries are supported. The catalog stores the structure type and item digests. Older baselines need a matching stable read before future edits can be compared.
+- When available, USN evidence shows an overwrite or truncation and its timestamp. Consecutive results cover up to 20 completed rounds, starting with the latest and requiring the same path, baseline and observed digest.
+
+These clues cannot establish who made the change or rule out damage. Compare with trusted copies or change records before approving a new version.
+
+### Exclusions
+
+When monitoring an entire volume, DiskHashWatch skips `$RECYCLE.BIN` and `System Volume Information` at its root on all four filesystems. On NTFS it also skips reserved root names such as `$Mft` and the `$Extend` tree, including transaction logs. Once the original volume and root identity are verified, the worker clears obsolete NTFS metadata retries that have no baseline or pending related operation. Existing SHA-256 baselines are preserved.
+
+Files with the same names inside ordinary folders remain covered. ReFS, exFAT and FAT32 treat names such as `$Extend` as ordinary paths. A leading `$`, hidden or system attributes, or an access error alone never excludes a file.
+
+Enter one new-file exclusion per line. Use `*.tmp` for a case-insensitive extension at any depth, `cache\` for a subtree or `notes.txt` for one file at the root. Relative paths are case-sensitive. Removing a rule and applying settings schedules another inventory. Existing baselines and trusted imports remain protected.
+
+To pause an existing file, select a verified file with no pending changes in **Files** and confirm the exclusion. Changes and absence go unreported until you resume. The indexed total and manifest still include this file. Filter by **Excluded files** and resume to verify against its original digest.
+
 ## Reading progress and reports
 
-**Files** shows each record's trusted digest, observed digest and verification result. **Issues** shows mismatches, missing files and read errors. For an expected edit, inspect the difference before accepting the observed version. For a moved file, select a candidate location and let the program reread its contents. Confirming an intentional removal keeps the old digest in history.
+**Files** shows trusted and measured digests. **Reports** lists differences and files that could not be read reliably. Press Ctrl+F to search the list, select a row to see details and press Esc to collapse them. Details appear beside the list in wide windows and below it in smaller ones.
 
-**History** shows completed files versus the total scheduled for each round. An active round can show zero completed while waiting for disk idle or reading its first large file. The status-bar queue counts pending file changes. Each manual or weekly round tracks its own remaining jobs. The most recent missed weekly slot is picked up when monitoring resumes.
+Press Enter on a selected folder group to show its files. In the volume list, Enter opens the selected volume and Esc returns to the list.
+
+**Overview** shows recent checks, the schedule and monitor details. **History** separates verified files from scheduled totals. The number of retained baselines can be larger. Verified counts may stay at zero during the idle wait or first large file. Each inventory batch waits for idle time. Monitoring resumes with the latest missed weekly check.
 
 Export a UTF-8 SHA-256 manifest to compare a source and destination with matching relative paths. Import checks the whole manifest before committing changes. A JSON Lines round report starts with its summary followed by individual exceptions. Export reports outside the monitored folder and outside the profile directory.
 
@@ -34,7 +79,13 @@ Export a UTF-8 SHA-256 manifest to compare a source and destination with matchin
 
 DiskHashWatch stores its settings, SQLite collections and diagnostics under the current user’s `%LOCALAPPDATA%\DiskHashWatch`.
 
-For a full offline backup, choose **Exit** from the tray and copy the entire active profile, including any SQLite WAL files. Keep a trusted manifest or backup on another disk. **Help → Open diagnostics folder** locates the log actually used by the running desktop process. The bounded JSON Lines log records a health sample every five minutes. Optional ten-minute file tracing includes relative paths.
+For a full offline backup, choose **Exit** from the tray and copy the entire active profile, including any SQLite WAL files. Keep a trusted manifest or backup on another disk. **Tools → Open diagnostic log folder** locates the log actually used by the running desktop process. The bounded JSON Lines log records a health sample every five minutes. Optional ten-minute file tracing includes relative paths.
+
+### If the catalog cannot be opened
+
+Monitoring will not start if the saved catalog is missing, empty or lacks its baseline table. Check the catalog location in Settings. Keep the original files and SQLite journals together. Before restoring a backup, exit the app, save the current state directory and verify that the backup contains matching settings, database and journal files. Avoid creating blank files or replacing the main database alone.
+
+For a read-only or out-of-space warning, check folder permissions and free space on the **drive containing the catalog**. Long paths also require support from the system SQLite library. Apply settings again after correcting the problem. If a location switch fails, the previous monitor and settings remain in place.
 
 ## Single-file deployment and updates
 
@@ -50,7 +101,7 @@ The updater builds a candidate, requests a clean exit, saves the previous EXE an
 
 ## Isolated visual demo
 
-From the repository root with the .NET 10 SDK, run the following to generate and open the English **Issues** view. The checks build a disposable sample archive, record its hashes, change one file and remove another. Only the `-demo-` images are intended for public sharing. The other QA views can include the machine's real volume labels or temporary directory.
+From the repository root with the .NET 10 SDK, run the following to generate and open the English **Reports** view. The checks build a disposable sample archive, record its hashes, change one file and simulate missing files with and without recorded events. Only the `-demo-` images are intended for public sharing. The other QA views can include the machine's real volume labels or temporary directory.
 
 ```powershell
 $preview = Join-Path $env:TEMP "DiskHashWatch-preview.png"
@@ -61,6 +112,5 @@ Invoke-Item (Join-Path $env:TEMP "DiskHashWatch-preview-demo-en.png")
 ## Current limits
 
 - FAT32 and exFAT metadata scans can miss a same-size edit with a restored timestamp until the next content verification. A reconnect may conservatively queue additional reads.
-- A first NTFS/ReFS inventory batch can enumerate up to 256 file entries before checking disk idle. Content hashing still obeys the idle gate.
 - An open writer, an inaccessible directory or an offline volume can leave work unfinished. Check the round report for deferred files and inventory warnings.
-- The monitor reads ordinary files' primary data streams. It skips reparse points, the recycle bin and system volume information. Disk firmware can still cache reads.
+- The monitor reads ordinary files' primary data streams. It skips reparse points and the volume-root system paths listed above. Disk firmware can still cache reads.

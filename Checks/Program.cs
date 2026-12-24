@@ -57,6 +57,11 @@ internal static partial class Program
             DirectoryInventoryRegression.Run(inventoryParent, Check);
             return 0;
         }
+        if (args is ["--round-interrupt", var catalog, var phase])
+        {
+            await InterruptRound(catalog, phase);
+            return 0;
+        }
         if (args is ["--crash-fixture", var filename])
         {
             using var fixture = new Catalog(filename);
@@ -80,6 +85,15 @@ internal static partial class Program
         Directory.CreateDirectory(workspace);
         try
         {
+            if (args is ["--volume-metadata"]) { await VolumeMetadataChecks(); return 0; }
+            if (args is ["--integrity"]) { await IntegrityPolicy(); return 0; }
+            if (args is ["--review"]) { await ReviewChecks(); return 0; }
+            if (args is ["--move-ranking"]) { MovePriority(); return 0; }
+            if (args is ["--endurance"]) { await Endurance(); return 0; }
+            if (args is ["--catalog-guards"]) { await CatalogGuards(); return 0; }
+            if (args is ["--catalog-paths"]) { await CatalogPaths(); return 0; }
+            if (args is ["--audit-removal"]) { await RemovalAudit(); return 0; }
+            if (args is ["--busy-inventory"]) { await BusyInventory(); return 0; }
             if (args is ["--crash-recovery"])
             {
                 await CrashRecovery(workspace);
@@ -134,6 +148,7 @@ internal static partial class Program
                 root,
                 new Settings
                 {
+                    Review = ReviewMode.Custom, // Legacy explicit missing-file alerts.
                     QuietSeconds = 1,
                     IdleSeconds = 1,
                     Weekly = false,
@@ -162,8 +177,16 @@ internal static partial class Program
                     && sch.LatestSlot(local.AddHours(1)) == local.Date.AddHours(12),
                 "weekly boundary and missed schedule"
             );
+            await ReviewChecks();
+            MovePriority();
+            await RemovalAudit();
+            await CatalogPaths();
+            await CatalogGuards();
+            await Endurance();
+            await BusyInventory();
             await Storage(settings, home);
             JournalRegression.Run(Check);
+            await VolumeMetadataChecks();
             await WindowsRoots();
             IncrementalJournalRegression.Synthetic(workspace, Check);
             DirectoryInventoryRegression.Run(workspace, Check);
@@ -240,11 +263,11 @@ internal static partial class Program
             File.ReadAllLines(report).Length == 2 && File.ReadAllText(report).Contains("bitflip"),
             "historical per-file report"
         );
-        c.Approve(job.Path, Sha("corruption"));
+        c.Approve(c.Findings().Single());
         var appr = c.Next(false)!;
         c.Record(appr, "changed", "changed again", Sha("third"), 8);
         Check(c.Findings()[0].Expected == Sha(job.Path), "approval bound to displayed digest");
-        c.Approve(job.Path, Sha("third"));
+        c.Approve(c.Findings().Single());
         appr = c.Next(false)!;
         c.Record(appr, "changed", "", Sha("third"), 8);
         Check(c.ReadSummary().Faults == 0, "explicit accepted version reverified");
@@ -310,9 +333,9 @@ internal static partial class Program
         try
         {
             e = new MonitorEngine(s, home, () => gate);
-            await Wait(() => e.Data.ReadSummary().Pending == 1, e);
+            await Wait(() => e.Activity.Stage == "等待磁盘空闲", e);
             await Task.Delay(1300);
-            Check(e.Data.ReadSummary().Files == 0, "busy drive defers new file hashing");
+            Check(e.Data.ReadSummary() is { Files: 0, Pending: 0 }, "busy drive defers inventory and new file hashing");
             gate.Allow = true;
             await Wait(() => e.Data.ReadSummary().Files == 1, e);
             var second = Path.Combine(s.Root, "视频.txt");
@@ -565,5 +588,18 @@ internal static partial class Program
         Console.WriteLine(
             $"INFO reference import {elapsed.TotalSeconds:F2}s; weekly snapshot + summary {watch.Elapsed.TotalSeconds:F2}s; synthetic records only"
         );
+        long initial = GC.GetTotalAllocatedBytes();
+        watch.Restart();
+        var page = db.ReadFiles("", "");
+        var pageMs = watch.ElapsedMilliseconds;
+        watch.Restart();
+        var search = db.ReadFiles("0550380.bin", "");
+        var searchMs = watch.ElapsedMilliseconds;
+        watch.Restart();
+        var findings = db.ReviewItems("", "all", new Settings { Review = ReviewMode.Smart });
+        var issueMs = watch.ElapsedMilliseconds;
+        Check(page.Count == Catalog.ViewPageSize + 1 && search.Count == 1 && findings.Count == 0,
+            "large catalog paging, last-file search and issue filtering");
+        Console.WriteLine($"INFO first page {pageMs} ms, search {searchMs} ms, issues {issueMs} ms, allocated {GC.GetTotalAllocatedBytes() - initial} bytes");
     }
 }

@@ -37,7 +37,7 @@ internal static class ResolutionRegression
         string area = Directory.CreateDirectory(Path.Combine(workspace, "removal-resolution")).FullName;
         string root = Directory.CreateDirectory(Path.Combine(area, "files")).FullName;
         string home = Path.Combine(area, "state"), known = Hash("original");
-        var settings = Settings.Bind(root, new Settings { Weekly = false, QuietSeconds = 1, IdleSeconds = 1 });
+        var settings = Settings.Bind(root, new Settings { Review = ReviewMode.Custom, Weekly = false, QuietSeconds = 1, IdleSeconds = 1 });
         string At(string name) => Path.Combine(root, name);
         using (var db = new Catalog(Path.Combine(area, "mid-round.sqlite"), root))
         {

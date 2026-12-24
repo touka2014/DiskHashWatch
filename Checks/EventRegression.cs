@@ -71,7 +71,7 @@ internal static class EventRegression
         string root = Directory.CreateDirectory(Path.Combine(container, "files")).FullName;
         string home = Path.Combine(container, "state");
         string At(string name) => Path.Combine(root, name);
-        var settings = Settings.Bind(root, new Settings { Weekly = false, QuietSeconds = 1, IdleSeconds = 1 });
+        var settings = Settings.Bind(root, new Settings { Review = ReviewMode.Custom, Weekly = false, QuietSeconds = 1, IdleSeconds = 1 });
         var diskGate = () => new Idle();
         const string original = "trusted bytes", replacement = "altered bytes";
         foreach (string name in new[] { "saved", "without-backup", "split", "lost", "unchanged", "removed" })
@@ -167,7 +167,7 @@ internal static class EventRegression
                 writer.Open();
                 using var locked = writer.BeginTransaction();
                 File.WriteAllText(At("unchanged"), replacement);
-                await Wait(() => engine.Activity.Note.Contains("locked", StringComparison.OrdinalIgnoreCase),
+                await Wait(() => engine.Activity is { Stage: "等待恢复", Note: CatalogFault.Busy },
                     "SQLite writer contention", 25);
                 locked.Rollback();
             }

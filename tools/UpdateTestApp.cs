@@ -54,8 +54,17 @@ internal static class UpdateTestApp
             form.Opacity = 0;
             form.Shown += delegate
             {
-                if (update && File.Exists(Path.Combine(scenario, "inject-wal-change")))
-                    File.WriteAllText(Path.Combine(state, "collections", "fixture.sqlite3-wal"), "different synthetic WAL");
+                string fixture = Path.Combine(state, "collections", "fixture.sqlite3");
+                if (update && File.Exists(Path.Combine(scenario, "inject-wal")))
+                    File.WriteAllText(fixture + "-wal", "different synthetic WAL");
+                if (update && File.Exists(Path.Combine(scenario, "inject-baseline")))
+                    File.WriteAllText(fixture, "synthetic modified reference bytes");
+                if (update && File.Exists(Path.Combine(scenario, "inject-catalog")))
+                {
+                    // Same contents, wrong catalog selection.
+                    File.Copy(fixture, fixture + ".other");
+                    File.Copy(fixture + "-wal", fixture + ".other-wal");
+                }
                 note(update ? "held" : "started");
                 ready.Set();
             };

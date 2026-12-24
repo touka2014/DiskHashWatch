@@ -5,7 +5,7 @@ public static class FolderAccess
     const string Unsupported = "仅支持本机 NTFS、ReFS、exFAT 和 FAT32 卷。请选择这些卷上的目录。";
     const string VolumePrefix = @"\\?\Volume";
 
-    static bool HasDriveLetter(string path) => path.Length >= 3 && char.IsAsciiLetter(path[0])
+    internal static bool HasDriveLetter(string path) => path.Length >= 3 && char.IsAsciiLetter(path[0])
         && path[1] == ':' && path[2] is '\\' or '/';
 
     internal static DriveInfo? LocalDrive(string path)

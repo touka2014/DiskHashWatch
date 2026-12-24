@@ -1,0 +1,124 @@
+<Window x:Class="DiskHashWatch.ReviewWindow"
+        xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        Title="DiskHashWatch" Icon="DiskHashWatch.ico" ShowInTaskbar="False"
+        WindowStartupLocation="CenterOwner" Width="808" Height="610" MinWidth="530" MinHeight="430"
+        Background="{DynamicResource SolidBackgroundFillColorBaseBrush}"
+        Foreground="{DynamicResource TextFillColorPrimaryBrush}" FontFamily="{DynamicResource UI.FontFamily}"
+        Language="{DynamicResource UI.XmlLanguage}" FontSize="14" UseLayoutRounding="True"
+        SnapsToDevicePixels="True" TextOptions.TextFormattingMode="Display">
+  <Window.Resources>
+    <ResourceDictionary Source="ConsoleTheme.xaml"/>
+  </Window.Resources>
+  <DockPanel Background="{DynamicResource SolidBackgroundFillColorBaseBrush}">
+    <Border DockPanel.Dock="Bottom" Background="{DynamicResource CardBackgroundFillColorDefaultBrush}"
+            BorderBrush="{DynamicResource DividerStrokeColorDefaultBrush}" BorderThickness="0,1,0,0" Padding="20,14">
+      <DockPanel>
+        <StackPanel DockPanel.Dock="Right" Orientation="Horizontal">
+          <Button Name="Commit" Style="{DynamicResource AccentButtonStyle}" MinWidth="104" MinHeight="32"
+                  Padding="16,4" Margin="0,0,8,0" Click="Confirm" Content="{DynamicResource Review.Apply}"/>
+          <Button Name="Dismiss" IsDefault="True" IsCancel="True" MinWidth="92" MinHeight="32"
+                  Padding="14,4" Content="{DynamicResource Review.Cancel}"/>
+        </StackPanel>
+        <TextBlock Name="SelectionCount" Style="{StaticResource Caption}" AutomationProperties.LiveSetting="Polite"/>
+      </DockPanel>
+    </Border>
+    <StackPanel DockPanel.Dock="Top" Margin="22,17,22,14">
+      <TextBlock Name="Heading" Style="{StaticResource PageHeading}" FontSize="20" TextWrapping="Wrap"/>
+      <ScrollViewer MaxHeight="154" VerticalScrollBarVisibility="Auto" Margin="0,7,0,0">
+        <TextBlock Name="Description" TextWrapping="Wrap" LineHeight="20"/>
+      </ScrollViewer>
+    </StackPanel>
+    <Grid Margin="20,0,20,16">
+      <ListBox Name="PathsList" Visibility="Collapsed" ScrollViewer.HorizontalScrollBarVisibility="Auto"
+               AutomationProperties.Name="{DynamicResource UI.RelativePath}"/>
+      <Grid Name="Analysis" Visibility="Collapsed">
+        <Grid.RowDefinitions>
+          <RowDefinition Height="*" MinHeight="84"/>
+          <RowDefinition Height="Auto"/>
+          <RowDefinition Height="Auto"/>
+        </Grid.RowDefinitions>
+        <Border Style="{StaticResource SurfaceCard}">
+          <DockPanel>
+            <Border DockPanel.Dock="Top" Style="{StaticResource Band}" Padding="12,4">
+              <Grid>
+                <Grid.ColumnDefinitions>
+                  <ColumnDefinition Width="34"/><ColumnDefinition Width="57*"/><ColumnDefinition Width="43*"/>
+                </Grid.ColumnDefinitions>
+                <CheckBox Name="ToggleAll" Click="ToggleAllClick" VerticalAlignment="Center" MinWidth="0" MinHeight="26"
+                          ToolTip="{DynamicResource Changes.Toggle}" AutomationProperties.Name="{DynamicResource Changes.Toggle}"/>
+                <TextBlock Grid.Column="1" Text="{DynamicResource Changes.Files}" Style="{StaticResource Caption}"/>
+                <TextBlock Grid.Column="2" Text="{DynamicResource Changes.Clues}" Style="{StaticResource Caption}"/>
+              </Grid>
+            </Border>
+            <ListBox Name="FileList" SelectionChanged="Inspect" BorderThickness="0" Background="Transparent" Padding="0"
+                     ScrollViewer.HorizontalScrollBarVisibility="Disabled" ScrollViewer.VerticalScrollBarVisibility="Auto"
+                     VirtualizingPanel.VirtualizationMode="Recycling" AutomationProperties.Name="{DynamicResource Changes.Files}">
+              <ListBox.ItemContainerStyle>
+                <Style TargetType="ListBoxItem">
+                  <Setter Property="HorizontalContentAlignment" Value="Stretch"/>
+                  <Setter Property="AutomationProperties.Name" Value="{Binding File.Path}"/>
+                  <Setter Property="Template">
+                    <Setter.Value>
+                      <ControlTemplate TargetType="ListBoxItem">
+                        <Border Name="Row" Background="Transparent" Padding="9,0,12,0" BorderThickness="3,0,0,0"
+                                BorderBrush="Transparent">
+                          <ContentPresenter/>
+                        </Border>
+                        <ControlTemplate.Triggers>
+                          <Trigger Property="IsMouseOver" Value="True">
+                            <Setter TargetName="Row" Property="Background" Value="{DynamicResource SubtleFillColorSecondaryBrush}"/>
+                          </Trigger>
+                          <Trigger Property="IsSelected" Value="True">
+                            <Setter TargetName="Row" Property="Background" Value="{DynamicResource SubtleFillColorTertiaryBrush}"/>
+                            <Setter TargetName="Row" Property="BorderBrush" Value="{DynamicResource AccentTextFillColorPrimaryBrush}"/>
+                          </Trigger>
+                        </ControlTemplate.Triggers>
+                      </ControlTemplate>
+                    </Setter.Value>
+                  </Setter>
+                </Style>
+              </ListBox.ItemContainerStyle>
+              <ListBox.ItemTemplate>
+                <DataTemplate>
+                  <Grid Height="42">
+                    <Grid.ColumnDefinitions>
+                      <ColumnDefinition Width="34"/><ColumnDefinition Width="57*"/><ColumnDefinition Width="43*"/>
+                    </Grid.ColumnDefinitions>
+                    <CheckBox IsChecked="{Binding Included,Mode=TwoWay,UpdateSourceTrigger=PropertyChanged}" MinWidth="0"
+                              VerticalAlignment="Center" AutomationProperties.Name="{Binding File.Path}"/>
+                    <TextBlock Grid.Column="1" VerticalAlignment="Center" Text="{Binding Name}" ToolTip="{Binding File.Path}"
+                               TextTrimming="CharacterEllipsis" Margin="0,0,12,0"/>
+                    <TextBlock Grid.Column="2" Text="{Binding Summary}" ToolTip="{Binding Detail}" Style="{StaticResource Caption}"/>
+                  </Grid>
+                </DataTemplate>
+              </ListBox.ItemTemplate>
+            </ListBox>
+          </DockPanel>
+        </Border>
+        <Border Grid.Row="1" Style="{StaticResource SurfaceCard}" Margin="0,10,0,0" Padding="13,9">
+          <ScrollViewer VerticalScrollBarVisibility="Auto" MaxHeight="159">
+            <Grid>
+              <Grid.ColumnDefinitions><ColumnDefinition Width="Auto"/><ColumnDefinition Width="*"/></Grid.ColumnDefinitions>
+              <Grid.RowDefinitions>
+                <RowDefinition Height="Auto"/><RowDefinition Height="Auto"/>
+                <RowDefinition Height="Auto"/><RowDefinition Height="Auto"/>
+              </Grid.RowDefinitions>
+              <TextBox Name="FilePath" Grid.ColumnSpan="2" Style="{StaticResource ValueText}" FontWeight="SemiBold"
+                       AutomationProperties.Name="{DynamicResource UI.RelativePath}" TextWrapping="Wrap"/>
+              <TextBlock Name="Explanation" Grid.Row="1" Grid.ColumnSpan="2" TextWrapping="Wrap" LineHeight="19"
+                         Margin="0,3,0,6" Foreground="{DynamicResource TextFillColorSecondaryBrush}"/>
+              <TextBlock Grid.Row="2" Text="{DynamicResource UI.BaselineHash}" Style="{StaticResource Caption}" Margin="0,0,12,0"/>
+              <TextBox Name="Baseline" Grid.Row="2" Grid.Column="1" Style="{StaticResource HashValueText}" Margin="0,2"
+                       AutomationProperties.Name="{DynamicResource UI.BaselineHash}"/>
+              <TextBlock Grid.Row="3" Text="{DynamicResource UI.MeasuredHash}" Style="{StaticResource Caption}" Margin="0,0,12,0"/>
+              <TextBox Name="Measured" Grid.Row="3" Grid.Column="1" Style="{StaticResource HashValueText}" Margin="0,2"
+                       AutomationProperties.Name="{DynamicResource UI.MeasuredHash}"/>
+            </Grid>
+          </ScrollViewer>
+        </Border>
+        <TextBlock Grid.Row="2" Text="{DynamicResource Changes.Note}" Margin="2,8,0,0" Style="{StaticResource Caption}" FontSize="12"/>
+      </Grid>
+    </Grid>
+  </DockPanel>
+</Window>

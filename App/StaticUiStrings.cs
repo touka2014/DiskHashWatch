@@ -9,14 +9,14 @@ internal static class StaticUiStrings
         add("UI.ImportTrusted", "导入可信 SHA-256 清单…", "Import trusted SHA-256 manifest…", "信頼済み SHA-256 一覧をインポート…");
         add("UI.ExportHashes", "导出 SHA-256 清单…", "Export SHA-256 manifest…", "SHA-256 一覧をエクスポート…");
         add("UI.CloseWindow", "关闭窗口", "Close window", "ウィンドウを閉じる");
-        add("UI.MonitorMenu", "监控(_M)", "_Monitor", "監視(_M)");
+        add("UI.MonitorMenu", "校验(_C)", "_Check", "検証(_C)");
         add("UI.StartRound", "开始一轮完整复核", "Verify all indexed files", "登録済みファイルをすべて検証");
         add("UI.PauseBackground", "暂停后台任务", "Pause background tasks", "バックグラウンド処理を一時停止");
         add("UI.OpenSettings", "监控设置…", "Monitoring settings…", "監視設定…");
         add("UI.ViewMenu", "视图(_V)", "_View", "表示(_V)");
         add("UI.Volumes", "磁盘卷", "Volumes", "ボリューム");
         add("UI.Files", "文件记录", "Files", "ファイル");
-        add("UI.Issues", "异常文件", "Issues", "異常ファイル");
+        add("UI.Issues", "校验报告", "Reports", "検証レポート");
         add("UI.History", "复核历史", "History", "検証履歴");
         add("UI.FindFiles", "查找文件", "Find files", "ファイルを検索");
         add("UI.Refresh", "刷新", "Refresh", "更新");
@@ -36,7 +36,7 @@ internal static class StaticUiStrings
         add("UI.ExportManifest", "导出清单", "Export manifest", "一覧をエクスポート");
         add("UI.MonitorOff", "监控未启用", "Monitoring off", "監視無効");
         add("UI.IndexedPrefix", "已建档 ", "Indexed ", "登録済み ");
-        add("UI.QueuedPrefix", "队列 ", "Queued ", "待機中 ");
+        add("UI.QueuedPrefix", "变动待办 ", "Changes ", "変更待ち ");
         add("UI.IssuesPrefix", "异常 ", "Issues ", "異常 ");
         add("UI.Explorer", "资源管理器", "Explorer", "エクスプローラー");
         add("UI.BackgroundTasks", "后台任务", "Background tasks", "バックグラウンド処理");
@@ -81,8 +81,8 @@ internal static class StaticUiStrings
         add("UI.BaselineHash", "基准 SHA-256", "Baseline SHA-256", "基準 SHA-256");
         add("UI.LastMeasured", "上次实测值", "Last measured hash", "前回の実測ハッシュ");
         add("UI.CheckResult", "检查结果", "Verification result", "検証結果");
-        add("UI.ExportIssues", "导出异常…", "Export issues…", "異常一覧をエクスポート…");
-        add("UI.FindIssues", "查找异常文件", "Search issues", "異常ファイルを検索");
+        add("UI.ExportIssues", "导出报告…", "Export report…", "レポートを出力…");
+        add("UI.FindIssues", "查找校验结果", "Search results", "検証結果を検索");
         add("UI.CheckedAt", "检查时间", "Checked at", "検証日時");
         add("UI.NoIssues", "尚无异常记录", "No issues recorded", "異常の記録はありません");
         add("UI.AcceptVersion", "接受此版本…", "Accept this version…", "この版を承認…");
@@ -104,7 +104,7 @@ internal static class StaticUiStrings
         add("UI.RoundIssues", "本轮异常", "Issues in this run", "この回の異常");
         add("UI.HistoricalIssues", "历史异常", "Issues from past runs", "過去の異常");
         add("UI.SelectRound", "选择一轮记录以查看明细", "Select a run to see its details", "履歴を選択すると詳細が表示されます");
-        add("UI.Settings", "监控设置", "Settings", "設定");
+        add("UI.Settings", "设置", "Settings", "設定");
         add("UI.UndoChanges", "撤销更改", "Revert changes", "変更を元に戻す");
         add("UI.SaveEnable", "保存并启用", "Save and enable", "保存して有効化");
         add("UI.Interface", "界面", "Interface", "表示設定");
@@ -128,7 +128,7 @@ internal static class StaticUiStrings
         add("UI.ActivityLimit", "活动率上限", "Activity limit", "使用率の上限");
         add("UI.ActivityHelp", "%，超过阈值时等候", "% disk activity allowed before waiting", "%、使用率が上限を超えると待機");
         add("UI.Schedule", "完整复核计划", "Full verification schedule", "全件検証のスケジュール");
-        add("UI.VerifyWeekly", "每周重读全部已建档文件", "Verify all indexed files weekly", "登録済みファイルを毎週すべて検証");
+        add("UI.VerifyWeekly", "每周重读所有启用核对的文件", "Verify all active files weekly", "検証対象のファイルを毎週すべて再確認");
         add("UI.RunAt", "执行时间", "Run at", "実行時刻");
         add("UI.Weekday", "每周执行日", "Day of the week", "実行する曜日");
         add("UI.LocalTime", "本地时间 · 24 小时制", "Local time (24-hour)", "現地時刻（24 時間制）");

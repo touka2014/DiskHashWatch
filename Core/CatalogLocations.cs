@@ -71,9 +71,13 @@ public sealed partial class Catalog
         if (finding.State != "missing" || finding.Expected == null) return [];
         using var read = Connect();
         using var query = Cmd(read, """
-            SELECT path FROM files WHERE hash=$hash AND state='ok' AND actual=hash
-              AND due IS NULL AND path!=$source
-            ORDER BY path LIMIT 4
+            SELECT f.path FROM files f
+            LEFT JOIN fileIdentity a ON a.path=$source
+            LEFT JOIN fileIdentity b ON b.path=f.path
+            WHERE f.hash=$hash AND f.state='ok' AND f.actual=f.hash
+              AND f.due IS NULL AND f.path!=$source
+            ORDER BY CASE WHEN a.id=b.id AND a.birth=b.birth AND a.links=1 AND b.links=1
+              THEN 0 ELSE 1 END, f.path LIMIT 4
             """, ("hash", finding.Expected), ("source", finding.Path));
         using var rows = query.ExecuteReader();
         List<string> paths = [];

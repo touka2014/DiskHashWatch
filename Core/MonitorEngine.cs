@@ -10,13 +10,15 @@ public sealed record Activity(
     long Read = 0,
     long Size = 0,
     int Load = -1,
-    string Note = ""
+    string Note = "",
+    int? IdleRemaining = null
 );
 
 public sealed partial class MonitorEngine : IAsyncDisposable
 {
     readonly Settings settings;
     readonly Catalog db;
+    readonly string ruleFingerprint;
     readonly Func<IReadGate> makeGate;
     readonly RuntimeDiagnostics? diagnostics;
     long notifications, filesChecked, bytesChecked, changedChecks, missingChecks, errorChecks, deferredChecks;
@@ -44,7 +46,7 @@ public sealed partial class MonitorEngine : IAsyncDisposable
     internal Func<string, FileSystemWatcher> CreateWatcher { get; init; } = root => new(root);
     internal int FolderInventorySeconds { get; init; } = 900;
     public bool WatchingDirectory => Volatile.Read(ref watcher) != null;
-    IEnumerator<InventoryEntry>? inventory;
+    IEnumerator<InventoryEntry?>? inventory;
     readonly HashSet<string> newFolders = new(StringComparer.Ordinal);
     bool fullInventory, compareOnAttach, compareThisScan, recoverAll;
     bool stableIdentity;
@@ -64,12 +66,25 @@ public sealed partial class MonitorEngine : IAsyncDisposable
     public string InventoryNotice { get; private set; } = "";
 
     public MonitorEngine(Settings options, string home, Func<IReadGate>? gate = null, bool startImmediately = true,
-        RuntimeDiagnostics? diagnostics = null)
+        RuntimeDiagnostics? diagnostics = null, bool requireExisting = false)
     {
-        settings = options;
-        _ = settings.ConnectedFormat();
+        settings = options with { NewFileExclusions = ExclusionRules.Validate(options.NewFileExclusions) };
+        ruleFingerprint = Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(
+            System.Text.Encoding.UTF8.GetBytes(string.Join("\n", settings.NewFileExclusions))));
+        // Only subfolders gain coverage. A volume-root monitor can keep its journal fast path.
+        if (!Paths.IsVolumeRoot(settings.Root)) ruleFingerprint = "subfolder-v2:" + ruleFingerprint;
+        string? format = settings.ConnectedFormat();
         this.diagnostics = diagnostics;
-        db = new Catalog(settings.Database(home), settings.Root, settings.QuietSeconds, settings.Volume);
+        try
+        {
+            db = new Catalog(settings.Database(home), settings.Root, settings.QuietSeconds, settings.Volume,
+                settings.SeparateFileChanges(), settings.Review, requireExisting) { FileSystem = format ?? "" };
+        }
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException or SqliteException)
+        {
+            stop.Dispose();
+            throw new IOException(CatalogFault.OpeningError(e), e);
+        }
         makeGate = gate ?? (() => new DiskGate(settings));
         try
         {
@@ -111,7 +126,7 @@ public sealed partial class MonitorEngine : IAsyncDisposable
     public void Accept(Finding f)
     {
         if (f.Actual != null && f.State == "changed")
-            commands.Enqueue(() => db.Approve(f.Path, f.Actual));
+            commands.Enqueue(() => db.Approve(f));
     }
 
     static bool FileError(Exception e) =>
@@ -125,7 +140,7 @@ public sealed partial class MonitorEngine : IAsyncDisposable
     {
         var format = settings.ConnectedFormat();
         if (format == null || !Directory.Exists(settings.Root)) return false;
-        FileSystem = format;
+        db.FileSystem = format;
         return true;
     }
 
@@ -149,7 +164,7 @@ public sealed partial class MonitorEngine : IAsyncDisposable
         if (!Paths.Inside(settings.Root, path))
             return;
         var rel = Path.GetRelativePath(settings.Root, path);
-        if (rel == "." || Paths.Ignored(rel))
+        if (rel == "." || Paths.Ignored(rel, settings.Root, FileSystem))
             return;
         if (Interlocked.Increment(ref source.Queued) > 16000)
         {
@@ -178,7 +193,7 @@ public sealed partial class MonitorEngine : IAsyncDisposable
             w.Deleted += (_, e) => Signal(source, e.FullPath, true);
             w.Renamed += (_, e) =>
             {
-                Signal(source, e.OldFullPath, true, recycled: IsRecycleItem(e.FullPath));
+                Signal(source, e.OldFullPath, true, recycled: Paths.IsRecycleItem(e.FullPath));
                 Signal(source, e.FullPath, false, true, e.OldFullPath);
             };
             w.Error += (_, e) =>
@@ -213,24 +228,15 @@ public sealed partial class MonitorEngine : IAsyncDisposable
         CheckAttachedRoot();
     }
 
-    // Explorer stores a recycled item under a per-user folder on the same volume.
-    // Plain removal notifications carry no proof that this move took place.
-    static bool IsRecycleItem(string absolute)
-    {
-        string root = Path.GetPathRoot(absolute)!;
-        var parts = absolute[root.Length..].Split(Path.DirectorySeparatorChar);
-        return parts.Length == 3 && parts[0].Equals("$RECYCLE.BIN", StringComparison.OrdinalIgnoreCase)
-            && parts[1].StartsWith("S-1-", StringComparison.OrdinalIgnoreCase)
-            && parts[2].StartsWith("$R", StringComparison.OrdinalIgnoreCase);
-    }
-
-    IEnumerable<InventoryEntry> Walk(string start)
+    // Empty directories and skipped entries must also consume time in this slice.
+    IEnumerable<InventoryEntry?> Walk(string start)
     {
         var folders = new Stack<string>();
         folders.Push(start);
         while (folders.TryPop(out var dir))
         {
             stop.Token.ThrowIfCancellationRequested();
+            yield return null;
             IEnumerator<InventoryEntry>? it = null;
             try
             {
@@ -267,11 +273,15 @@ public sealed partial class MonitorEngine : IAsyncDisposable
                         break;
                     }
                     var rel = Path.GetRelativePath(settings.Root, info.Path);
-                    if (Paths.Ignored(rel) || (attr & FileAttributes.ReparsePoint) != 0)
+                    if (Paths.Ignored(rel, settings.Root, FileSystem) || (attr & FileAttributes.ReparsePoint) != 0)
+                    {
+                        yield return null;
                         continue;
+                    }
                     if ((attr & FileAttributes.Directory) != 0)
                     {
                         folders.Push(info.Path);
+                        yield return null;
                         continue;
                     }
                     yield return info with { Path = rel };
@@ -315,9 +325,12 @@ public sealed partial class MonitorEngine : IAsyncDisposable
             activity = new("发现文件");
         }
         var batch = new List<InventoryFile>(256);
-        while (batch.Count < 256 && inventory.MoveNext())
+        bool exhausted = false;
+        long until = Environment.TickCount64 + 150;
+        for (int budget = 256; budget > 0 && !paused && Environment.TickCount64 < until; budget--)
         {
-            var entry = inventory.Current;
+            if (!inventory.MoveNext()) { exhausted = true; break; }
+            if (inventory.Current is not { } entry) continue;
             string path = entry.Path;
             (long Change, long Size, string Id)? stamp = null;
             (long Birth, uint Links)? guard = null;
@@ -349,7 +362,7 @@ public sealed partial class MonitorEngine : IAsyncDisposable
             db.ObserveInventory(batch, due);
             inventoryFiles += batch.Count;
         }
-        if (batch.Count < 256)
+        if (exhausted)
         {
             if (!Online()) throw new DriveNotFoundException("等待原监控卷重新连接");
             bool complete = fullInventory && inventoryError.Length == 0;
@@ -357,6 +370,7 @@ public sealed partial class MonitorEngine : IAsyncDisposable
                 fullInventory && useFolderInventory);
             if (complete)
             {
+                db.SetMeta("inventory.rules", ruleFingerprint);
                 if (journal != null) db.JournalInventoryComplete(journalScanAtStart, Paths.Now);
                 compareOnAttach = journal != null && !string.IsNullOrEmpty(db.Meta(Catalog.JournalScan));
                 if (recoverAll)
@@ -403,13 +417,16 @@ public sealed partial class MonitorEngine : IAsyncDisposable
             if (e.Old != null && Paths.Inside(settings.Root, e.Old))
             {
                 var old = Path.GetRelativePath(settings.Root, e.Old);
-                if (!Paths.Ignored(old)) renames.Add((old, e.Path, e.Time));
+                if (!Paths.Ignored(old, settings.Root, FileSystem)) renames.Add((old, e.Path, e.Time));
             }
         }
         using var tx = db.Batch();
         long due = Paths.Now + settings.QuietSeconds;
         foreach (var e in pendingBatch)
+        {
+            if (e.Removed) db.ObserveRemoval(e.Path, e.Recycled ? "recycled" : "watch", e.Time);
             if (e.Recycled) db.RememberRecycled(e.Path);
+        }
         foreach (var (oldPath, newPath, when) in renames)
         {
             string oldFull = Path.Combine(settings.Root, oldPath);
@@ -559,8 +576,7 @@ public sealed partial class MonitorEngine : IAsyncDisposable
         IReadGate? gate = null;
         bool phase = false;
         long nextWatchRecovery = 0;
-        bool watchSubfolder = !string.Equals(Path.TrimEndingDirectorySeparator(settings.Root),
-            Path.TrimEndingDirectorySeparator(Path.GetPathRoot(settings.Root)!), StringComparison.OrdinalIgnoreCase);
+        bool watchSubfolder = !Paths.IsVolumeRoot(settings.Root);
         long nextSchedule = 0;
         diagnostics?.Write("monitor.start", new { settings.QuietSeconds, settings.IdleSeconds, settings.BusyLimit,
             settings.Weekly, paused });
@@ -589,6 +605,8 @@ public sealed partial class MonitorEngine : IAsyncDisposable
                         if (stableIdentity && (gate == null || watchSubfolder))
                         {
                             string currentId = Native.RootFileId(settings.Root, settings.Volume);
+                            if (!watchSubfolder && currentId.Equals(settings.RootFileId, StringComparison.OrdinalIgnoreCase))
+                                db.ClearMetadataRetries();
                             if (watchSubfolder && (rootRebindRequested || currentId != attachedRootId))
                             {
                                 if (db.AttachWatchRoot(currentId, settings.RootFileId,
@@ -677,7 +695,7 @@ public sealed partial class MonitorEngine : IAsyncDisposable
                     }
                     if (inventory != null || Paths.Now >= inventoryDue || newFolders.Count != 0)
                     {
-                        if ((inventory != null || useFolderInventory) && !await ReadyForDisk(gate!, token))
+                        if (!await ReadyForDisk(gate!, token) || paused || Volatile.Read(ref watchEvents.Rescan) != 0)
                             continue;
                         InventoryBatch();
                         if (inventory == null && Interlocked.Exchange(ref repeatInventory, 0) != 0)
@@ -706,8 +724,10 @@ public sealed partial class MonitorEngine : IAsyncDisposable
                         await Task.Delay(450, token);
                         continue;
                     }
-                    if (!await ReadyForDisk(gate!, token))
+                    if (!await ReadyForDisk(gate!, token) || paused || Volatile.Read(ref watchEvents.Rescan) != 0)
                         continue;
+                    if (w.Hash == null && ExclusionRules.Matches(w.Path, settings.NewFileExclusions)
+                        && db.SkipNewFile(w)) continue;
                     await Process(w, gate!, token);
                 }
                 catch (WorkInterruptedException)
@@ -729,14 +749,14 @@ public sealed partial class MonitorEngine : IAsyncDisposable
                         compareOnAttach = true;
                         RestartInventory();
                     }
-                    activity = new("等待恢复", Note: e.Message);
+                    activity = new("等待恢复", Note: CatalogFault.Describe(e));
                     await Task.Delay(300, token);
                 }
                 catch (Exception e)
                 {
                     diagnostics?.Error("monitor.retry", e);
                     journal = null;
-                    activity = new("等待恢复", Note: e.Message);
+                    activity = new("等待恢复", Note: CatalogFault.Describe(e));
                     watcher?.Dispose();
                     watcher = null;
                     gate?.Dispose();
@@ -784,7 +804,7 @@ public sealed partial class MonitorEngine : IAsyncDisposable
         {
             if (await gate.Ready(token))
                 return true;
-            activity = new("等待磁盘空闲", Load: gate.Load);
+            activity = new("等待磁盘空闲", Load: gate.Load, IdleRemaining: gate.IdleRemaining);
             await Task.Delay(250, token);
             return false;
         }
@@ -822,7 +842,7 @@ public sealed partial class MonitorEngine : IAsyncDisposable
                 }
                 if (!await IsReady())
                 {
-                    activity = new("等待磁盘空闲", w.Path, read, size, gate.Load);
+                    activity = new("等待磁盘空闲", w.Path, read, size, gate.Load, IdleRemaining: gate.IdleRemaining);
                     await Task.Delay(350, ct);
                     continue;
                 }
@@ -850,20 +870,52 @@ public sealed partial class MonitorEngine : IAsyncDisposable
         (long Birth, uint Links)? identity = null;
         long? lastWrite = null;
         long bytes = 0;
+        var sample = new ContentSample(w);
         try
         {
             void Progress(long n, long s) { read = n; size = s; Show(); }
             (digest, bytes) = await ContentReader.Hash(path, settings.Volume, Point, Progress, token,
                 verifiedStamp: stamp => observation = stamp,
                 verifiedIdentity: stableIdentity ? guard => identity = guard : null,
-                verifiedLastWrite: useFolderInventory ? modified => lastWrite = modified : null);
+                verifiedLastWrite: useFolderInventory ? modified => lastWrite = modified : null,
+                sample: sample);
             CheckAttachedRoot();
             if (w.Hash == null) w = db.ApplyCopyReference(w);
             if (w.Hash == null && identity is { } g && observation is { } s)
                 w = db.MatchMovedFile(w, s.Id, g);
             state = w.Hash == null || digest == w.Hash ? "ok" : "changed";
             if (state == "changed")
+            {
                 detail = "实测 SHA-256 与已保存的校验值不同";
+                if (settings.Review is ReviewMode.Standard or ReviewMode.Strict &&
+                    !(sample.Prefix == w.Hash && Catalog.IsLog(w.Path)) && digest != null)
+                {
+                    if (db.AlreadyConfirmed(w, digest, out string evidence))
+                        detail = evidence;
+                    else
+                    {
+                        // A second open still obeys pause, cancellation, the idle gate and root binding.
+                        // Discard the first read if confirmation fails or sees a different object.
+                        var first = (digest, bytes, observation, identity, lastWrite);
+                        digest = null;
+                        observation = null;
+                        identity = null;
+                        lastWrite = null;
+                        sample = new ContentSample(w);
+                        read = size = 0;
+                        (digest, bytes) = await ContentReader.Hash(path, settings.Volume, Point, Progress, token,
+                            verifiedStamp: stamp => observation = stamp,
+                            verifiedIdentity: stableIdentity ? guard => identity = guard : null,
+                            verifiedLastWrite: useFolderInventory ? modified => lastWrite = modified : null,
+                            sample: sample);
+                        CheckAttachedRoot();
+                        if (first != (digest, bytes, observation, identity, lastWrite))
+                            throw new UnstableFileException();
+                        detail = stableIdentity && JournalActive && observation is { } prior && db.SameObservation(w, prior)
+                            ? Catalog.SuspectedDamage : Catalog.RepeatedMismatch;
+                    }
+                }
+            }
         }
         catch (UnstableFileException)
         {
@@ -886,6 +938,13 @@ public sealed partial class MonitorEngine : IAsyncDisposable
             detail = e.Message;
             diagnostics?.Error("file.readError", e);
         }
+        if (state is "missing" or "unstable" or "error")
+        {
+            observation = null;
+            identity = null;
+            digest = null;
+            bytes = 0;
+        }
         if (state != "ok")
         {
             if (!Online()) throw new DriveNotFoundException("原卷已离线，进度已保留");
@@ -897,7 +956,7 @@ public sealed partial class MonitorEngine : IAsyncDisposable
             return;
         }
         if (state == "missing") detail = db.MissingDetail(w.Path, detail);
-        db.Record(w, state, detail, digest, bytes, observation, identity, lastWrite);
+        db.Record(w, state, detail, digest, bytes, observation, identity, lastWrite, sample);
         if (digest != null)
         {
             Interlocked.Increment(ref filesChecked);

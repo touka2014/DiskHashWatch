@@ -22,6 +22,9 @@ public static class L
         void Add(string key, string zh, string en, string ja) => items.Add(key, (zh, en, ja));
         StaticUiStrings.Add(Add);
         DynamicUiStrings.Add(Add);
+        ReviewStrings.Add(Add);
+        ChangeStrings.Add(Add);
+        ShellStrings.Add(Add);
         Add("Tray.Title", "DiskHashWatch · 文件完整性监控", "DiskHashWatch · File integrity monitor", "DiskHashWatch · ファイル整合性監視");
         Add("Tray.Open", "打开 DiskHashWatch", "Open DiskHashWatch", "DiskHashWatch を開く");
         Add("Tray.Pause", "暂停 / 继续", "Pause / Resume", "一時停止 / 再開");

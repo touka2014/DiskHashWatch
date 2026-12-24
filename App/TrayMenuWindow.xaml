@@ -1,7 +1,7 @@
 <Window xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
         xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
         x:Class="DiskHashWatch.TrayMenuWindow"
-        WindowStyle="None"
+        Title="{DynamicResource Tray.Title}" WindowStyle="None"
         AllowsTransparency="True"
         Background="Transparent"
         ShowInTaskbar="False"
@@ -10,7 +10,7 @@
         ResizeMode="NoResize"
         SizeToContent="WidthAndHeight"
         FontFamily="{DynamicResource UI.FontFamily}"
-        FontSize="13"
+        FontSize="14"
         Foreground="{DynamicResource TextFillColorPrimaryBrush}"
         UseLayoutRounding="True"
         SnapsToDevicePixels="True"
@@ -18,44 +18,15 @@
         Language="{DynamicResource UI.XmlLanguage}"
         PreviewKeyDown="OnKeyDown">
   <Window.Resources>
-    <FontFamily x:Key="TraySymbolFont">Segoe Fluent Icons, Segoe MDL2 Assets</FontFamily>
-
-    <Style x:Key="TrayActionButton" TargetType="Button">
-      <Setter Property="Background" Value="Transparent"/>
-      <Setter Property="BorderThickness" Value="0"/>
-      <Setter Property="Foreground" Value="{DynamicResource TextFillColorPrimaryBrush}"/>
-      <Setter Property="Height" Value="32"/>
-      <Setter Property="Padding" Value="10,0"/>
-      <Setter Property="HorizontalContentAlignment" Value="Stretch"/>
-      <Setter Property="VerticalContentAlignment" Value="Center"/>
-      <Setter Property="FontSize" Value="13"/>
-      <Setter Property="Cursor" Value="Hand"/>
-      <Setter Property="Template">
-        <Setter.Value>
-          <ControlTemplate TargetType="Button">
-            <Border x:Name="Bg"
-                    Background="{TemplateBinding Background}"
-                    CornerRadius="4"
-                    Padding="{TemplateBinding Padding}">
-              <ContentPresenter HorizontalAlignment="{TemplateBinding HorizontalContentAlignment}"
-                                VerticalAlignment="{TemplateBinding VerticalContentAlignment}"/>
-            </Border>
-            <ControlTemplate.Triggers>
-              <Trigger Property="IsMouseOver" Value="True">
-                <Setter TargetName="Bg" Property="Background" Value="{DynamicResource SubtleFillColorSecondaryBrush}"/>
-              </Trigger>
-              <Trigger Property="IsPressed" Value="True">
-                <Setter TargetName="Bg" Property="Background" Value="{DynamicResource SubtleFillColorTertiaryBrush}"/>
-              </Trigger>
-              <Trigger Property="IsEnabled" Value="False">
-                <Setter Property="Opacity" Value="0.45"/>
-                <Setter Property="Cursor" Value="Arrow"/>
-              </Trigger>
-            </ControlTemplate.Triggers>
-          </ControlTemplate>
-        </Setter.Value>
-      </Setter>
-    </Style>
+    <ResourceDictionary>
+      <ResourceDictionary.MergedDictionaries>
+        <ResourceDictionary Source="ConsoleTheme.xaml"/>
+      </ResourceDictionary.MergedDictionaries>
+      <Style x:Key="TrayActionButton" TargetType="Button" BasedOn="{StaticResource SidebarNavButton}">
+        <Setter Property="Height" Value="38"/>
+        <Setter Property="Padding" Value="12,0"/>
+      </Style>
+    </ResourceDictionary>
   </Window.Resources>
 
   <!-- 10px transparent outer margin gives room for crisp Fluent elevation shadow -->
@@ -93,19 +64,26 @@
         <Border Height="1" Margin="5,2,5,4" Background="{DynamicResource DividerStrokeColorDefaultBrush}"/>
 
         <!-- Open Main Window (Default Bold Action) -->
-        <Button Name="OpenButton" Style="{StaticResource TrayActionButton}" FontWeight="SemiBold" Click="OpenClick">
+        <Button Name="OpenButton" AutomationProperties.Name="{DynamicResource Tray.Open}" Style="{StaticResource TrayActionButton}" FontWeight="SemiBold" Click="OpenClick">
           <StackPanel Orientation="Horizontal">
-            <TextBlock FontFamily="{StaticResource TraySymbolFont}" Text="&#xE8A7;" FontSize="13.5" Width="18"
+            <TextBlock FontFamily="{StaticResource SymbolFont}" Text="&#xE8A7;" FontSize="13.5" Width="18"
                        Margin="0,0,9,0" TextAlignment="Center" VerticalAlignment="Center"
                        Foreground="{DynamicResource AccentTextFillColorPrimaryBrush}"/>
             <TextBlock Name="OpenLabel" VerticalAlignment="Center"/>
           </StackPanel>
         </Button>
 
+        <Button Name="VerifyButton" AutomationProperties.Name="{DynamicResource UI.StartRound}" Style="{StaticResource TrayActionButton}" Click="VerifyClick">
+          <StackPanel Orientation="Horizontal">
+            <TextBlock Style="{StaticResource IconGlyph}" Text="&#xE768;" Width="18" Margin="0,0,9,0"/>
+            <TextBlock Text="{DynamicResource UI.StartRound}" VerticalAlignment="Center"/>
+          </StackPanel>
+        </Button>
+
         <!-- Pause / Resume Background Monitor -->
         <Button Name="PauseButton" Style="{StaticResource TrayActionButton}" Margin="0,1,0,0" Click="PauseClick">
           <StackPanel Orientation="Horizontal">
-            <TextBlock Name="PauseIcon" FontFamily="{StaticResource TraySymbolFont}" Text="&#xE769;" FontSize="13.5" Width="18"
+            <TextBlock Name="PauseIcon" FontFamily="{StaticResource SymbolFont}" Text="&#xE769;" FontSize="13.5" Width="18"
                        Margin="0,0,9,0" TextAlignment="Center" VerticalAlignment="Center"
                        Foreground="{DynamicResource TextFillColorSecondaryBrush}"/>
             <TextBlock Name="PauseLabel" VerticalAlignment="Center"/>
@@ -115,9 +93,9 @@
         <Border Height="1" Margin="5,4,5,4" Background="{DynamicResource DividerStrokeColorDefaultBrush}"/>
 
         <!-- Exit Background Monitor -->
-        <Button Name="ExitButton" Style="{StaticResource TrayActionButton}" Click="ExitClick">
+        <Button Name="ExitButton" AutomationProperties.Name="{DynamicResource Tray.Exit}" Style="{StaticResource TrayActionButton}" Click="ExitClick">
           <StackPanel Orientation="Horizontal">
-            <TextBlock FontFamily="{StaticResource TraySymbolFont}" Text="&#xE7E8;" FontSize="13.5" Width="18"
+            <TextBlock FontFamily="{StaticResource SymbolFont}" Text="&#xE7E8;" FontSize="13.5" Width="18"
                        Margin="0,0,9,0" TextAlignment="Center" VerticalAlignment="Center"
                        Foreground="{DynamicResource TextFillColorSecondaryBrush}"/>
             <TextBlock Name="ExitLabel" VerticalAlignment="Center"/>

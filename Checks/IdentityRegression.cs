@@ -22,7 +22,7 @@ internal static class IdentityRegression
         var root = Directory.CreateDirectory(Path.Combine(workspace, "identity", "monitored")).FullName;
         var home = Path.Combine(workspace, "identity", "catalog");
         var outside = Directory.CreateDirectory(Path.Combine(workspace, "identity", "outside")).FullName;
-        var settings = Settings.Bind(root, new Settings { Weekly = false, QuietSeconds = 1, IdleSeconds = 1 });
+        var settings = Settings.Bind(root, new Settings { Review = ReviewMode.Custom, Weekly = false, QuietSeconds = 1, IdleSeconds = 1 });
         string At(string path) => Path.Combine(root, path);
         FileEntry? Row(MonitorEngine m, string path) =>
             m.Data.ReadFiles(Path.GetFileName(path), "").SingleOrDefault(f => f.RelativePath == path);

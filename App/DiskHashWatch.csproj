@@ -15,5 +15,6 @@
     <ProjectReference Include="../Core/DiskHashWatch.Core.csproj"/>
     <Using Remove="System.Drawing"/><Using Remove="System.Windows.Forms"/>
     <Resource Include="DiskHashWatch.ico"/>
+    <AssemblyMetadata Include="ReleaseCodename" Value="$(ReleaseCodename)"/>
   </ItemGroup>
 </Project>

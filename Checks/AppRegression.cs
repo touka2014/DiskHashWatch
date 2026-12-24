@@ -45,6 +45,15 @@ internal static class AppRegression
             await window.PollAlerts(Environment.TickCount64 + 122_000);
             check(alerts.Count == 2, "repeated measurements of the same mismatch do not announce it again");
 
+            var repeated = new List<string>();
+            var reopened = Desktop.OpenSavedWindow(home);
+            try
+            {
+                reopened.Alert += repeated.Add;
+                await reopened.PollAlerts(Environment.TickCount64 + 180_000);
+                check(repeated.Count == 0, "a restart cannot repeat the delivered mismatch notification");
+            }
+            finally { await reopened.StopAsync(); reopened.Close(); }
             ShowOffscreen(window);
             await DiagnosticsMenuRegression.Active(window, check);
             SaveFolder(window, b.Root);
@@ -87,6 +96,8 @@ internal static class AppRegression
             window.Close();
         }
 
+        await ReadOnlyCatalog(workspace, check);
+        await MissingCatalog(workspace, check);
         VerifyRollback(workspace, c, check);
         await SaveAfterReplacement(workspace, check);
         await RetiredProviderRecovery(workspace, check);
@@ -151,6 +162,77 @@ internal static class AppRegression
             await window.StopAsync();
             window.Close();
         }
+    }
+
+    static async Task ReadOnlyCatalog(string workspace, Action<bool, string> check)
+    {
+        var settings = ForFolder(workspace, "readonly-root");
+        var home = Path.Combine(workspace, "readonly-home");
+        settings.Save(home);
+        var path = settings.Database(home);
+        using (var db = new Catalog(path)) db.SetMeta("paused", "1");
+        var original = File.ReadAllBytes(path);
+        var attributes = File.GetAttributes(path);
+        File.SetAttributes(path, attributes | FileAttributes.ReadOnly);
+        try
+        {
+            var window = Desktop.OpenSavedWindow(home, startMonitoring: false);
+            try
+            {
+                ShowOffscreen(window);
+                foreach (var (code, hint) in new[] { ("en", "permission"), ("ja", "権限"), ("zh-Hans", "权限") })
+                {
+                    L.SetLanguage(code);
+                    check(!window.EnabledMonitor && window.SettingsNoticeText.Text.Contains(hint)
+                        && File.ReadAllBytes(path).SequenceEqual(original),
+                        code + " a read-only catalog stays intact with localized permission guidance");
+                    // Exercise the live recovery panel without changing desktop scaling.
+                    var root = (FrameworkElement)window.Content;
+                    foreach (double scale in new[] { 1.25, 1.50, 1.75, 2.0 })
+                    {
+                        root.LayoutTransform = new System.Windows.Media.ScaleTransform(scale, scale);
+                        window.Width = 900 * scale;
+                        window.Height = 660 * scale;
+                        window.UpdateLayout();
+                        var text = window.SettingsNoticeText;
+                        check(window.SettingsNotice.IsVisible && text.ActualHeight > 0 && text.ActualWidth > 0
+                            && text.DesiredSize.Height <= text.ActualHeight + 1 && window.SaveAction.IsVisible
+                            && window.SaveAction.ActualHeight >= 24, $"{code} recovery message and retry action at {scale:P0} layout scale");
+                    }
+                }
+            }
+            finally { await window.StopAsync(); window.Close(); }
+        }
+        finally { File.SetAttributes(path, attributes); }
+    }
+
+    static async Task MissingCatalog(string workspace, Action<bool, string> check)
+    {
+        var settings = ForFolder(workspace, "missing-catalog-root");
+        var home = Path.Combine(workspace, "missing-catalog-home");
+        settings.Save(home);
+        var config = Path.Combine(home, "settings.json");
+        var original = File.ReadAllBytes(config);
+        var file = settings.Database(home);
+        var window = Desktop.OpenSavedWindow(home, startMonitoring: false);
+        try
+        {
+            ShowOffscreen(window);
+            check(!window.EnabledMonitor && !File.Exists(file) && window.SettingsNotice.IsVisible,
+                "a saved monitor cannot silently start with an empty replacement catalog");
+            foreach (var language in new[] { "en", "ja", "zh-Hans" })
+            {
+                L.SetLanguage(language);
+                string notice = window.SettingsNoticeText.Text;
+                check(notice.Contains(language switch { "en" => "missing", "ja" => "見つかりません", _ => "找不到" })
+                    && window.SettingsDb.Text == file, language + " missing catalog names the configured location and recovery action");
+            }
+            SaveFolder(window, settings.Root);
+            await Until(() => window.SaveAction.IsEnabled, "retry without the saved catalog");
+            check(!window.EnabledMonitor && !File.Exists(file) && File.ReadAllBytes(config).SequenceEqual(original),
+                "retrying the same location leaves missing database and saved preferences untouched");
+        }
+        finally { await window.StopAsync(); window.Close(); }
     }
 
     static async Task SaveAfterReplacement(string workspace, Action<bool, string> check)

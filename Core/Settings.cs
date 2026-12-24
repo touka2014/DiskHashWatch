@@ -5,6 +5,9 @@ using System.Text.Json;
 
 namespace DiskHashWatch;
 
+// Numeric values are stored in user profiles. Smart is the pre-standard policy.
+public enum ReviewMode { Strict = 0, Smart = 1, Custom = 2, Standard = 3 }
+
 public sealed record Settings
 {
     public string Root { get; init; } = "";
@@ -18,6 +21,20 @@ public sealed record Settings
     public int MinuteOfDay { get; init; } = 2 * 60;
     public long ScheduleFrom { get; init; } = DateTimeOffset.UtcNow.ToUnixTimeSeconds();
     public bool Weekly { get; init; } = true;
+    public ReviewMode Review { get; init; } = ReviewMode.Standard;
+    public bool GroupMissing { get; init; } = true;
+    public bool QuietPathChanges { get; init; }
+    public bool ReviewRecycleBin { get; init; } = true;
+    public bool FindMoves { get; init; } = true;
+    public bool LookupAuditEvents { get; init; }
+    public string[] NewFileExclusions { get; init; } = [];
+
+    internal bool IsSmart(bool option) => Review == ReviewMode.Smart || Review == ReviewMode.Custom && option;
+    public bool SeparateFileChanges() => Review is ReviewMode.Standard or ReviewMode.Strict || IsSmart(QuietPathChanges);
+    public bool ShowFileChanges() => Review != ReviewMode.Standard && SeparateFileChanges();
+    public bool GroupByDirectory() => Review == ReviewMode.Strict ? GroupMissing : IsSmart(GroupMissing);
+    public bool MarkRecycled() => Review == ReviewMode.Strict ? ReviewRecycleBin : IsSmart(ReviewRecycleBin);
+    public bool IdentifyMoves() => Review == ReviewMode.Strict ? FindMoves : IsSmart(FindMoves);
 
     public static string Home =>
         ProfilePaths.StateHome(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData));
@@ -29,8 +46,11 @@ public sealed record Settings
         try
         {
             using var file = File.OpenRead(Path.Combine(stateHome, "settings.json"));
-            value = JsonSerializer.Deserialize<Settings>(file)
-                ?? throw new InvalidDataException("设置文件为空");
+            using var json = JsonDocument.Parse(file);
+            value = json.Deserialize<Settings>() ?? throw new InvalidDataException("设置文件为空");
+            // An unversioned profile predates Smart and requested full path visibility.
+            if (!json.RootElement.TryGetProperty(nameof(Review), out _)) value = value with { Review = ReviewMode.Strict };
+            else if (value.Review == ReviewMode.Smart) value = value with { Review = ReviewMode.Standard };
         }
         catch (Exception e) when (e is FileNotFoundException or DirectoryNotFoundException)
         {
@@ -43,6 +63,9 @@ public sealed record Settings
             || value.BusyLimit is < 1 or > 95 || !Enum.IsDefined(value.Weekday)
             || value.MinuteOfDay is < 0 or >= 1440)
             throw new InvalidDataException("设置文件包含无效的监控选项。");
+        if (!Enum.IsDefined(value.Review) || value.NewFileExclusions == null || value.NewFileExclusions.Any(x => x == null))
+            throw new InvalidDataException(CoreText.Display("设置文件包含无效的监控选项。"));
+        value = value with { NewFileExclusions = ExclusionRules.Validate(value.NewFileExclusions) };
         if (value.Enabled) FolderAccess.RequireWindowsBinding(value.Root, value.Volume);
         return value;
     }
@@ -138,11 +161,37 @@ public static class Paths
             && !rel.StartsWith(".." + Path.DirectorySeparatorChar, StringComparison.Ordinal);
     }
 
-    public static bool Ignored(string relative)
+    // A plain removal notification cannot establish a move to the per-user Recycle Bin.
+    internal static bool IsRecycleItem(string absolute)
     {
-        var top = relative.Split(Path.DirectorySeparatorChar, 2)[0];
+        string root = Path.GetPathRoot(absolute)!;
+        var parts = absolute[root.Length..].Split(Path.DirectorySeparatorChar);
+        return parts.Length == 3 && parts[0].Equals("$RECYCLE.BIN", StringComparison.OrdinalIgnoreCase)
+            && parts[1].StartsWith("S-1-", StringComparison.OrdinalIgnoreCase)
+            && parts[2].StartsWith("$R", StringComparison.OrdinalIgnoreCase);
+    }
+
+    // MS-FSCC 5.3 reserves these names in the NTFS volume root. $Extend
+    // contains the transaction manager, journal and other system namespaces.
+    static readonly HashSet<string> NtfsRootNames = new(StringComparer.OrdinalIgnoreCase)
+    {
+        "$Mft", "$MftMirr", "$LogFile", "$Volume", "$AttrDef", "$Bitmap",
+        "$Boot", "$BadClus", "$Secure", "$UpCase", "$Extend"
+    };
+
+    internal static bool IsVolumeRoot(string root) =>
+        Path.IsPathFullyQualified(root) && Path.GetPathRoot(root.AsSpan()).Length == root.Length;
+
+    internal static bool Ignored(string relative, string root, string format)
+    {
+        if (!IsVolumeRoot(root)) return false;
+        ReadOnlySpan<char> top = relative;
+        int separator = top.IndexOfAny('\\', '/');
+        if (separator >= 0) top = top[..separator];
         return top.Equals("System Volume Information", StringComparison.OrdinalIgnoreCase)
-            || top.Equals("$RECYCLE.BIN", StringComparison.OrdinalIgnoreCase);
+            || top.Equals("$RECYCLE.BIN", StringComparison.OrdinalIgnoreCase)
+            || (top.StartsWith("$", StringComparison.Ordinal) && format.Equals("NTFS", StringComparison.OrdinalIgnoreCase)
+                && NtfsRootNames.GetAlternateLookup<ReadOnlySpan<char>>().Contains(top));
     }
 
     public static string Size(long bytes) =>

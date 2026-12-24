@@ -16,6 +16,7 @@ internal static class IncrementalJournalRegression
         row[8 + width - 1] = 0xA1;
         row[8 + width * 2 - 1] = 0xB2;
         BitConverter.TryWriteBytes(row.AsSpan(n), 10L);
+        BitConverter.TryWriteBytes(row.AsSpan(n + 8), DateTimeOffset.FromUnixTimeSeconds(1700000000).ToFileTime());
         BitConverter.TryWriteBytes(row.AsSpan(n + 16), 1u);
         BitConverter.TryWriteBytes(row.AsSpan(n + 32), (ushort)name.Length);
         BitConverter.TryWriteBytes(row.AsSpan(n + 34), (ushort)(n + 36));
@@ -29,7 +30,7 @@ internal static class IncrementalJournalRegression
         {
             var (next, entries) = UsnFeed.Parse(Page(v), 10, 18);
             var e = entries.Single();
-            check(next == 18 && e.Name == "影.bin" && e.Parent.Length == 32 &&
+            check(next == 18 && e.Time == 1700000000 && e.Name == "影.bin" && e.Parent.Length == 32 &&
                 e.Id[(v == 2 ? 14 : 30)..].StartsWith("A1") && e.Parent[(v == 2 ? 14 : 30)..].StartsWith("B2"),
                 $"USN V{v} retains all file and parent ID bytes and respects replay boundary");
         }
@@ -77,6 +78,23 @@ internal static class IncrementalJournalRegression
             record with { Name = "RESTORED", Reason = 0x100 }], "0000000000000000", _ => "", workspace, 0, default);
         check(db.ReadFiles("restored", "").Select(f => f.RelativePath).SequenceEqual(["RESTORED"]),
             "historical rename spelling cannot replace a differently cased live entry");
+        // Model a volume monitor with a source inside the fixture. Neither entry in
+        // the synthetic Recycle Bin requires access to the system directory.
+        string volume = Path.GetPathRoot(workspace)!;
+        string folder = Path.GetRelativePath(volume, workspace);
+        string leaf = Path.Combine(folder, "retired.txt");
+        while (db.Next(false) is { Hash: null } job) db.DropUnregistered(job);
+        db.Discover([leaf], 0);
+        string identity = "0000000000000000" + record.Id;
+        db.Record(db.Next(false)!, "ok", "", new string('a', 64), 1, (1, 1, identity), (1, 1));
+        db.ApplyJournal(1, 40, 50,
+            [record with { Name = "retired.txt", Reason = 0x1000, Usn = 40 },
+             record with { Name = "$Rtest", Reason = 0x2000, Usn = 41, Parent = "bin" }],
+            "0000000000000000", e => e.Parent == "bin" ? @"$RECYCLE.BIN\S-1-5-21" : folder, volume, 0, default);
+        db.Record(db.Next(false)!, "missing", "", null, 0);
+        check(db.ReviewItems("", "recycled", new Settings { Review = ReviewMode.Smart }).SingleOrDefault()
+            is { ReviewRecycle: true, Observed: 1700000000 } && db.ReadSummary().Faults == 1,
+            "a paired offline recycle rename is retained for review without suppressing the alert");
         db.AnchorJournal(new(2, 30, 40), true, "lost", "replacement");
         check(db.Meta("watchGap") == "1" && db.Meta(Catalog.JournalScope) == "replacement",
             "new epoch, watched root identity and recovery obligation commit together");
@@ -106,7 +124,7 @@ internal static class IncrementalJournalRegression
     {
         string root = Directory.CreateDirectory(Path.Combine(fixture, "watched")).FullName;
         string nested = Directory.CreateDirectory(Path.Combine(root, "nested")).FullName;
-        var settings = Settings.Bind(root, new() { QuietSeconds = 1, Weekly = false });
+        var settings = Settings.Bind(root, new() { Review = ReviewMode.Strict, QuietSeconds = 1, Weekly = false });
         string at(string name) => Path.Combine(nested, name);
         async Task Wait(MonitorEngine engine, Func<bool> condition)
         {
@@ -153,6 +171,8 @@ internal static class IncrementalJournalRegression
                 && Row(m, "gone")?.State == "missing");
             check(Row(m, "one") == null && Row(m, "renamed")?.Expected == baseline && Row(m, "untouched")?.Seen == last,
                 "offline journal replay preserves moved baseline, finds writes/creates/deletes, skips unchanged content");
+            check(m.Data.ReviewItems("", "activity", settings).Single() is { Evidence: "delete", Observed: > 0 },
+                "offline deletion keeps its native journal reason and timestamp");
         }
         string replacement = Directory.CreateDirectory(Path.Combine(fixture, "other")).FullName;
         Directory.CreateDirectory(Path.Combine(replacement, "nested"));

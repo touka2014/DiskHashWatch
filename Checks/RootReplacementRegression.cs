@@ -11,7 +11,7 @@ internal static partial class Program
         string incoming = Directory.CreateDirectory(Path.Combine(parent, "incoming")).FullName;
         string retired = Path.Combine(parent, "retired");
         string home = Path.Combine(parent, "state");
-        var settings = Settings.Bind(root, new Settings { QuietSeconds = 1, IdleSeconds = 1, Weekly = false });
+        var settings = Settings.Bind(root, new Settings { Review = ReviewMode.Custom, QuietSeconds = 1, IdleSeconds = 1, Weekly = false });
         settings.Save(home);
         File.WriteAllText(Path.Combine(root, "same.txt"), "AAAA");
         File.WriteAllText(Path.Combine(root, "old.txt"), "old");

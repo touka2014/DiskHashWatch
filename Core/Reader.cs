@@ -7,6 +7,7 @@ namespace DiskHashWatch;
 public interface IReadGate : IDisposable
 {
     int Load { get; }
+    int? IdleRemaining => null;
     ValueTask<bool> Ready(CancellationToken token);
 }
 
@@ -19,6 +20,7 @@ public sealed class DiskGate(Settings settings, bool usePerformanceCounters = fa
         leaseEnds,
         lastSample;
     public int Load { get; private set; } = -1;
+    public int? IdleRemaining { get; private set; }
 
     public async ValueTask<bool> Ready(CancellationToken token)
     {
@@ -66,10 +68,12 @@ public sealed class DiskGate(Settings settings, bool usePerformanceCounters = fa
             if (Load > settings.BusyLimit || queue > 1)
             {
                 quietSince = 0;
+                IdleRemaining = settings.IdleSeconds;
                 return false;
             }
             if (quietSince == 0)
                 quietSince = now - 650;
+            IdleRemaining = (int)Math.Max(0, settings.IdleSeconds - (now - quietSince) / 1000);
             if (now - quietSince < settings.IdleSeconds * 1000L)
                 return false;
             leaseEnds = now + 4500;
@@ -84,6 +88,7 @@ public sealed class DiskGate(Settings settings, bool usePerformanceCounters = fa
             quietSince = 0;
             leaseEnds = 0;
             Load = -1;
+            IdleRemaining = null;
             throw;
         }
     }
@@ -117,7 +122,8 @@ public static class ContentReader
         CancellationToken token,
         Action<(long Change, long Size, string Id)>? verifiedStamp = null,
         Action<(long Birth, uint Links)>? verifiedIdentity = null,
-        Action<long>? verifiedLastWrite = null
+        Action<long>? verifiedLastWrite = null,
+        ContentSample? sample = null
     )
     {
         token.ThrowIfCancellationRequested();
@@ -138,6 +144,7 @@ public static class ContentReader
             if (weakGuard != null && Native.Stamp(weakGuard) != before) throw new UnstableFileException();
             CheckStable(path, before);
             using var sha = IncrementalHash.CreateHash(HashAlgorithmName.SHA256);
+            sample?.Begin(before.Size);
             if (before.Size > 0)
             {
                 var storage = Interlocked.Exchange(ref spareBuffer, null)
@@ -155,7 +162,8 @@ public static class ContentReader
                         int count = await RandomAccess.ReadAsync(handle, block, total, token);
                         if (count != Math.Min(BlockSize, before.Size - total))
                             throw new UnstableFileException();
-                        sha.AppendData(block.Span[..count]);
+                        if (sample == null) sha.AppendData(block.Span[..count]);
+                        else sample.Append(sha, block.Span[..count], total);
                         total += count;
                         if (Environment.TickCount64 - last < 450)
                             continue;
@@ -177,7 +185,9 @@ public static class ContentReader
             verifiedStamp?.Invoke(before);
             verifiedLastWrite?.Invoke(lastWrite);
             progress(before.Size, before.Size);
-            return (Convert.ToHexStringLower(sha.GetHashAndReset()), before.Size);
+            string digest = Convert.ToHexStringLower(sha.GetHashAndReset());
+            sample?.Finish(digest);
+            return (digest, before.Size);
         }
         catch (IOException e) when ((e.HResult & 0xffff) is 32 or 33)
         {

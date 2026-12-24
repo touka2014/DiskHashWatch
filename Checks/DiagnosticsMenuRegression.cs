@@ -35,7 +35,7 @@ internal static class DiagnosticsMenuRegression
         bool ShowsDeadline() => Equals(footer.Content, L.T("View.TraceActive",
             deadline.ToString("HH:mm", CultureInfo.GetCultureInfo(L.Language))));
         check(logger.Detailed && Equals(menu.Header, L.T("UI.TraceStop")) && footer.IsVisible && ShowsDeadline(),
-            "invoking the help command starts logging and exposes a second stop control");
+            "invoking the tools command starts logging and exposes a second stop control");
 
         string originalLanguage = L.Language;
         try
@@ -52,16 +52,16 @@ internal static class DiagnosticsMenuRegression
 
         await Invoke(menu);
         check(!logger.Detailed && Equals(menu.Header, L.T("UI.TraceStart"))
-            && footer.Visibility == Visibility.Collapsed, "the second help invocation stops collection");
+            && footer.Visibility == Visibility.Collapsed, "the second tools invocation stops collection");
         await Invoke(menu);
         await Invoke(footer);
         check(!logger.Detailed && Equals(menu.Header, L.T("UI.TraceStart"))
-            && footer.Visibility == Visibility.Collapsed, "the visible footer independently stops and resets the help command");
+            && footer.Visibility == Visibility.Collapsed, "the visible footer independently stops and resets the tools command");
 
         await Invoke(menu);
         // Expiry can fall between drawing a Stop command and dispatching its
         // click. Reproduce that interval synchronously on the UI thread.
-        var help = (MenuItem)window.FindName("HelpMenu");
+        var help = (MenuItem)window.FindName("ToolsMenu");
         var bar = (Menu)ItemsControl.ItemsControlFromItemContainer(help);
         var panel = (Panel)window.Content;
         int originalSlot = bar.Items.IndexOf(help);
@@ -77,7 +77,7 @@ internal static class DiagnosticsMenuRegression
                 await Dispatcher.Yield(DispatcherPriority.ApplicationIdle);
                 help.IsSubmenuOpen = true;
             }
-            check(help.IsSubmenuOpen, "the help submenu is open when path collection expires");
+            check(help.IsSubmenuOpen, "the tools submenu is open when path collection expires");
             logger.StopPathTrace();
             window.RefreshTraceControls();
             check(!logger.Detailed && footer.Visibility == Visibility.Collapsed && Equals(menu.Header, L.T("UI.TraceStop")),

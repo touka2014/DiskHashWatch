@@ -15,6 +15,7 @@ public partial class TrayMenuWindow : Window
     [DllImport("user32")]
     static extern bool SetForegroundWindow(IntPtr hWnd);
 
+    readonly MainWindow main;
     readonly Action onOpen;
     readonly Action onTogglePause;
     readonly Func<Task> onExit;
@@ -22,6 +23,7 @@ public partial class TrayMenuWindow : Window
 
     public TrayMenuWindow(MainWindow main, Action open, Action togglePause, Func<Task> exit)
     {
+        this.main = main;
         onOpen = open;
         onTogglePause = togglePause;
         onExit = exit;
@@ -41,11 +43,21 @@ public partial class TrayMenuWindow : Window
             ScopeLabel.Visibility = Visibility.Visible;
         }
 
+        VerifyButton.IsEnabled = false;
+        _ = PrepareVerificationAsync();
         OpenLabel.Text = L.T("Tray.Open");
         PauseButton.IsEnabled = main.EnabledMonitor;
         PauseIcon.Text = main.IsPaused ? "\uE768" : "\uE769";
-        PauseLabel.Text = main.IsPaused ? L.T("View.ResumeTasks") : L.T("UI.PauseBackground");
+        string action = main.IsPaused ? "View.ResumeTasks" : "UI.PauseBackground";
+        PauseLabel.SetResourceReference(System.Windows.Controls.TextBlock.TextProperty, action);
+        PauseButton.SetResourceReference(System.Windows.Automation.AutomationProperties.NameProperty, action);
         ExitLabel.Text = L.T("Tray.Exit");
+    }
+
+    async Task PrepareVerificationAsync()
+    {
+        var available = await main.CanVerifyFromTrayAsync();
+        if (!dismissed) VerifyButton.IsEnabled = available;
     }
 
     public void ShowAtCursor()
@@ -124,6 +136,12 @@ public partial class TrayMenuWindow : Window
     {
         Dismiss();
         onOpen();
+    }
+
+    void VerifyClick(object sender, RoutedEventArgs e)
+    {
+        Dismiss();
+        main.VerifyFromTray();
     }
 
     void PauseClick(object sender, RoutedEventArgs e)
